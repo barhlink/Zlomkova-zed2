@@ -96,7 +96,7 @@ const GUIDES = {
     ],
     notepad: "Tohle se dob\u0159e po\u010D\xEDt\xE1 na pap\xED\u0159e. Vezmi se\u0161it, najdi spole\u010Dn\xE9ho jmenovatele a pak se vra\u0165.",
     abstract: "Zkus to bez hodin. Jak by sis to nakreslil/a na zdi?",
-    seqDone: "Vid\u011Bl/a jsi zlomkovou ze\u010F, hodiny i recept. Co ti ze v\u0161eho d\xE1valo nejv\u011Bt\u0161\xED smysl?"
+    seqDone: "Vid\u011Bl/a jsi zlomkovou ze\u010F, p\u0159evod, hodiny i recept. Co ti ze v\u0161eho d\xE1valo nejv\u011Bt\u0161\xED smysl?"
   },
   C: {
     emoji: "\u{1F9A9}",
@@ -429,6 +429,7 @@ function WallFindDenomEnv({ question, onAnswer, c }) {
   const [done, setDone] = useState(false);
   const [sel, setSel] = useState(null);
   const [line, setLine] = useState([]);
+  const scrollRef = useRef(null);
   useEffect(() => {
     setLine([]);
     setDone(false);
@@ -436,15 +437,18 @@ function WallFindDenomEnv({ question, onAnswer, c }) {
   }, [question]);
   const BAR_W = 300, TILE_H = 44, GAP = 3;
   const commonD = lcm(a.d, b.d);
-  const rowsDef = [
-    { d: a.d, color: c.primary, softColor: c.soft },
-    { d: b.d, color: c.secondary, softColor: c.soft },
-    { d: commonD, color: c.muted, softColor: "#F0F0F0" }
+  const convertAN = a.n * (commonD / a.d);
+  const convertBN = b.n * (commonD / b.d);
+  // Always 4 rows: original a, original b, commonD for a, commonD for b
+  const rows = [
+    { d: a.d,     n: a.n,      color: c.primary,   softColor: c.soft,    clickable: true,  key: "ra" },
+    { d: b.d,     n: b.n,      color: c.secondary, softColor: "#EEF6FF", clickable: true,  key: "rb" },
+    { d: commonD, n: convertAN, color: c.primary,   softColor: c.soft,    clickable: false, key: "ca" },
+    { d: commonD, n: convertBN, color: c.secondary, softColor: "#EEF6FF", clickable: false, key: "cb" },
   ];
-  const rows = [...new Map(rowsDef.map((r) => [r.d, r])).values()].sort((x, y) => x.d - y.d);
   const inLine = (ri, ti) => line.some((l) => l.ri === ri && l.ti === ti);
   const toggleTile = (ri, ti) => {
-    if (done) return;
+    if (done || !rows[ri].clickable) return;
     setLine(
       (prev) => inLine(ri, ti) ? prev.filter((l) => !(l.ri === ri && l.ti === ti)) : [...prev, { ri, ti }]
     );
@@ -465,10 +469,7 @@ function WallFindDenomEnv({ question, onAnswer, c }) {
     const wrongs = [];
     for (const w of candidates) {
       const key = `${w.n}/${w.d}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        wrongs.push(w);
-      }
+      if (!seen.has(key)) { seen.add(key); wrongs.push(w); }
       if (wrongs.length >= 2) break;
     }
     return shuffle([result, ...wrongs]);
@@ -478,101 +479,107 @@ function WallFindDenomEnv({ question, onAnswer, c }) {
     setDone(true);
     onAnswer(eqFrac(opts[sel].n, opts[sel].d, result.n, result.d));
   };
-  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 20, fontWeight: 800 } }, /* @__PURE__ */ React.createElement(Frac, { n: a.n, d: a.d, color: c.primary }), /* @__PURE__ */ React.createElement("span", null, "+"), /* @__PURE__ */ React.createElement(Frac, { n: b.n, d: b.d, color: c.primary }), /* @__PURE__ */ React.createElement("span", null, "="), /* @__PURE__ */ React.createElement("span", { style: { color: c.muted } }, "?")), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: GAP } }, rows.map((row, ri) => /* @__PURE__ */ React.createElement(
-    "svg",
-    {
-      key: ri,
-      width: BAR_W,
-      height: TILE_H + GAP,
-      viewBox: `0 0 ${BAR_W} ${TILE_H + GAP}`,
-      style: { display: "block", cursor: "pointer" }
-    },
-    Array.from({ length: row.d }).map((_, ti) => {
-      const x = ti * tw(ri);
-      const active = inLine(ri, ti);
+  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 10 } },
+  /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 20, fontWeight: 800 } },
+    /* @__PURE__ */ React.createElement(Frac, { n: a.n, d: a.d, color: c.primary }),
+    /* @__PURE__ */ React.createElement("span", null, "+"),
+    /* @__PURE__ */ React.createElement(Frac, { n: b.n, d: b.d, color: c.primary }),
+    /* @__PURE__ */ React.createElement("span", null, "="),
+    /* @__PURE__ */ React.createElement("span", { style: { color: c.muted } }, "?")
+  ),
+  /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: GAP } },
+    rows.map((row, ri) => {
       const tileW = tw(ri);
-      const isFinest = ri === rows.length - 1;
+      const isConverted = ri >= 2;
       const labelFits = tileW >= 22;
       const labelSize = Math.min(10, tileW * 0.38);
-      return /* @__PURE__ */ React.createElement("g", { key: ti, onClick: () => toggleTile(ri, ti) }, /* @__PURE__ */ React.createElement(
-        "rect",
-        {
-          x: x + 1,
-          y: 2,
-          width: tileW - 2,
-          height: TILE_H - 2,
-          rx: 5,
-          fill: active ? row.color : row.softColor,
-          stroke: active ? row.color : "#E5E7EB",
-          strokeWidth: active ? 0 : 1,
-          style: { transition: "fill 0.15s" }
-        }
-      ), isFinest && labelFits && ti === 0 && /* @__PURE__ */ React.createElement(
-        "text",
-        {
-          x: x + tileW / 2,
-          y: TILE_H / 2 + 4,
-          textAnchor: "middle",
-          fontSize: labelSize,
-          fill: active ? "white" : c.muted,
-          fontFamily: "inherit",
-          fontWeight: "600",
-          style: { pointerEvents: "none" }
+      return /* @__PURE__ */ React.createElement("g", { key: row.key },
+        isConverted && ri === 2 && /* @__PURE__ */ React.createElement("div", { style: {
+          height: 1, background: "#E5E7EB", margin: `${GAP * 2}px 0 ${GAP}px`, width: BAR_W
+        } }),
+        /* @__PURE__ */ React.createElement("svg", {
+          key: row.key,
+          width: BAR_W, height: TILE_H + GAP,
+          viewBox: `0 0 ${BAR_W} ${TILE_H + GAP}`,
+          style: { display: "block", cursor: row.clickable ? "pointer" : "default" }
         },
-        "1/",
-        row.d
-      ), active && /* @__PURE__ */ React.createElement(
-        "polygon",
-        {
-          points: `${x + tileW / 2 - 5},${TILE_H - 2} ${x + tileW / 2 + 5},${TILE_H - 2} ${x + tileW / 2},${TILE_H + GAP}`,
-          fill: row.color,
-          opacity: 0.6
-        }
-      ));
+          Array.from({ length: row.d }).map((_, ti) => {
+            const x = ti * tileW;
+            const active = row.clickable ? inLine(ri, ti) : ti < row.n;
+            return /* @__PURE__ */ React.createElement("g", { key: ti,
+              onClick: row.clickable ? () => toggleTile(ri, ti) : undefined
+            },
+              /* @__PURE__ */ React.createElement("rect", {
+                x: x + 1, y: 2, width: tileW - 2, height: TILE_H - 2, rx: 5,
+                fill: active ? row.color : row.softColor,
+                stroke: active ? row.color : "#E5E7EB",
+                strokeWidth: active ? 0 : 1,
+                style: { transition: "fill 0.15s" }
+              }),
+              isConverted && labelFits && /* @__PURE__ */ React.createElement("text", {
+                x: x + tileW / 2, y: TILE_H / 2 + 4,
+                textAnchor: "middle", fontSize: labelSize,
+                fill: active ? "white" : "#BBBBBB",
+                fontFamily: "inherit", fontWeight: "600",
+                style: { pointerEvents: "none" }
+              }, `1/${row.d}`),
+              row.clickable && active && /* @__PURE__ */ React.createElement("polygon", {
+                points: `${x + tileW / 2 - 5},${TILE_H - 2} ${x + tileW / 2 + 5},${TILE_H - 2} ${x + tileW / 2},${TILE_H + GAP}`,
+                fill: row.color, opacity: 0.6
+              })
+            );
+          })
+        )
+      );
     })
-  ))), /* @__PURE__ */ React.createElement("div", { style: { position: "relative", width: BAR_W } }, /* @__PURE__ */ React.createElement("div", { style: {
-    width: BAR_W,
-    height: TILE_H,
-    borderRadius: 8,
-    background: "#F8FAFC",
-    border: `2px dashed ${c.soft}`,
-    display: "flex",
-    alignItems: "center",
-    overflowX: "auto",
-    overflowY: "hidden",
-    WebkitOverflowScrolling: "touch",
-    scrollbarWidth: "none"
-    // Firefox
-  } }, /* @__PURE__ */ React.createElement("style", null, ".line-scroll::-webkit-scrollbar{display:none}"), line.length === 0 && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 12, color: "#CBD5E1", marginLeft: 12, flexShrink: 0 } }, "\u2192"), line.map((l, idx) => {
-    const row = rows[l.ri];
-    const wPx = tw(l.ri);
-    return /* @__PURE__ */ React.createElement("div", { key: idx, onClick: () => toggleTile(l.ri, l.ti), style: {
-      height: "100%",
-      width: wPx,
-      minWidth: wPx,
-      background: row.color,
-      opacity: 0.85,
-      borderRight: "2px solid white",
-      cursor: "pointer",
-      flexShrink: 0
-    } });
-  })), line.reduce((sum, l) => sum + tw(l.ri), 0) > BAR_W && /* @__PURE__ */ React.createElement("div", { style: {
-    position: "absolute",
-    right: 0,
-    top: 0,
-    bottom: 0,
-    width: 28,
-    background: `linear-gradient(to right, transparent, ${c.soft})`,
-    borderRadius: "0 8px 8px 0",
-    pointerEvents: "none",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    paddingRight: 4,
-    fontSize: 12,
-    color: c.primary,
-    fontWeight: 700
-  } }, "\u203A")), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center" } }, opts.map((opt, i) => /* @__PURE__ */ React.createElement("button", { key: i, onClick: () => !done && setSel(i), style: {
+  ),
+  /* @__PURE__ */ React.createElement("div", { style: { width: BAR_W } },
+    /* @__PURE__ */ React.createElement("div", {
+      ref: scrollRef,
+      style: {
+        width: BAR_W, height: TILE_H, borderRadius: 8,
+        background: "#F8FAFC", border: `2px dashed ${c.soft}`,
+        display: "flex", alignItems: "center",
+        overflowX: "auto", overflowY: "hidden",
+        WebkitOverflowScrolling: "touch", scrollbarWidth: "none"
+      }
+    },
+      React.createElement("style", null, ".line-scroll::-webkit-scrollbar{display:none}"),
+      line.length === 0 && React.createElement("span", { style: { fontSize: 12, color: "#CBD5E1", marginLeft: 12, flexShrink: 0 } }, "→"),
+      line.map((l, idx) => {
+        const row = rows[l.ri];
+        const wPx = tw(l.ri);
+        return React.createElement("div", { key: idx, onClick: () => toggleTile(l.ri, l.ti), style: {
+          height: "100%", width: wPx, minWidth: wPx,
+          background: row.color, opacity: 0.85,
+          borderRight: "2px solid white", cursor: "pointer", flexShrink: 0
+        } });
+      })
+    ),
+    /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "flex-end", gap: 6, marginTop: 4 } },
+      React.createElement("button", {
+        onClick: () => scrollRef.current && (scrollRef.current.scrollLeft -= 60),
+        style: {
+          width: 36, height: 28, borderRadius: 8,
+          border: `1.5px solid ${c.soft}`, background: "white",
+          color: c.primary, fontSize: 16, fontWeight: 700,
+          cursor: "pointer", fontFamily: "inherit",
+          display: "flex", alignItems: "center", justifyContent: "center"
+        }
+      }, "‹"),
+      React.createElement("button", {
+        onClick: () => scrollRef.current && (scrollRef.current.scrollLeft += 60),
+        style: {
+          width: 36, height: 28, borderRadius: 8,
+          border: `1.5px solid ${c.soft}`, background: "white",
+          color: c.primary, fontSize: 16, fontWeight: 700,
+          cursor: "pointer", fontFamily: "inherit",
+          display: "flex", alignItems: "center", justifyContent: "center"
+        }
+      }, "›")
+    )
+  ),
+  /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center" } }, opts.map((opt, i) => /* @__PURE__ */ React.createElement("button", { key: i, onClick: () => !done && setSel(i), style: {
     padding: "10px 20px",
     borderRadius: 14,
     minHeight: 44,
@@ -583,7 +590,128 @@ function WallFindDenomEnv({ question, onAnswer, c }) {
     color: DARK,
     cursor: done ? "default" : "pointer",
     fontFamily: "inherit"
-  } }, opt.n, "/", opt.d))), /* @__PURE__ */ React.createElement(Btn, { c, disabled: done || sel === null, onClick: submit }, "\u2713"));
+  } }, opt.n, "/", opt.d))),
+  /* @__PURE__ */ React.createElement(Btn, { c, disabled: done || sel === null, onClick: submit }, "\u2713"));
+}
+function WallConvertEnv({ question, onAnswer, c }) {
+  const { a, b } = question;
+  const cd = lcm(a.d, b.d);
+  const correctAN = a.n * (cd / a.d);
+  const correctBN = b.n * (cd / b.d);
+  const [na, setNa] = useState(1);
+  const [nb, setNb] = useState(1);
+  const [done, setDone] = useState(false);
+  useEffect(() => { setNa(1); setNb(1); setDone(false); }, [question]);
+
+  const BAR_W = 300, TILE_H = 38, GAP = 3;
+
+  const WallRow = ({ d, highlightN, color, softColor }) => {
+    const tileW = BAR_W / d;
+    const labelFits = tileW >= 18;
+    const labelSize = Math.min(11, tileW * 0.38);
+    return React.createElement("svg", {
+      width: BAR_W, height: TILE_H, viewBox: `0 0 ${BAR_W} ${TILE_H}`, style: { display: "block" }
+    },
+      Array.from({ length: d }).map((_, ti) => {
+        const on = ti < highlightN;
+        return React.createElement("g", { key: ti },
+          React.createElement("rect", {
+            x: ti * tileW + 1, y: 2, width: tileW - 2, height: TILE_H - 4, rx: 4,
+            fill: on ? color : softColor, stroke: on ? color : "#E0E0E0", strokeWidth: 1,
+            style: { transition: "fill 0.15s" }
+          }),
+          labelFits && React.createElement("text", {
+            x: ti * tileW + tileW / 2, y: TILE_H / 2 + 4,
+            textAnchor: "middle", fontSize: labelSize,
+            fill: on ? "white" : "#AAA",
+            fontFamily: "inherit", fontWeight: "600", style: { pointerEvents: "none" }
+          }, `1/${d}`)
+        );
+      })
+    );
+  };
+
+  const RowGroup = ({ frac, val, setVal, color, softColor }) => {
+    const tileW = BAR_W / frac.d;
+    return React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: GAP } },
+      // original row
+      React.createElement("div", { style: { position: "relative" } },
+        React.createElement(WallRow, { d: frac.d, highlightN: frac.n, color, softColor }),
+        React.createElement("span", { style: {
+          position: "absolute", right: -42, top: 0, bottom: 0,
+          display: "flex", alignItems: "center", fontSize: 11, fontWeight: 700, color
+        } }, `${frac.n}/${frac.d}`)
+      ),
+      // LCD row with current selection
+      React.createElement("div", { style: { position: "relative" } },
+        React.createElement(WallRow, { d: cd, highlightN: val, color, softColor: "#F0F0F0" }),
+        React.createElement("span", { style: {
+          position: "absolute", right: -42, top: 0, bottom: 0,
+          display: "flex", alignItems: "center", fontSize: 11, fontWeight: 700, color: "#999"
+        } }, `?/${cd}`)
+      ),
+      // nudge controls
+      React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, justifyContent: "center" } },
+        React.createElement(Frac, { n: frac.n, d: frac.d, color, size: 18 }),
+        React.createElement("span", { style: { fontSize: 18, fontWeight: 800, color: DARK } }, "="),
+        React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 1 } },
+          React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8 } },
+            React.createElement("button", {
+              disabled: done || val <= 1,
+              onClick: () => setVal(v => Math.max(1, v - 1)),
+              style: {
+                width: 36, height: 36, borderRadius: "50%", border: `2px solid ${c.secondary}`,
+                background: "white", color: c.primary, fontSize: 20, fontWeight: 700,
+                cursor: done || val <= 1 ? "not-allowed" : "pointer", fontFamily: "inherit",
+                display: "flex", alignItems: "center", justifyContent: "center"
+              }
+            }, "−"),
+            React.createElement("span", { style: { fontSize: 26, fontWeight: 800, color, minWidth: 28, textAlign: "center" } }, val),
+            React.createElement("button", {
+              disabled: done || val >= cd - 1,
+              onClick: () => setVal(v => Math.min(cd - 1, v + 1)),
+              style: {
+                width: 36, height: 36, borderRadius: "50%", border: `2px solid ${c.secondary}`,
+                background: "white", color: c.primary, fontSize: 20, fontWeight: 700,
+                cursor: done || val >= cd - 1 ? "not-allowed" : "pointer", fontFamily: "inherit",
+                display: "flex", alignItems: "center", justifyContent: "center"
+              }
+            }, "+")
+          ),
+          React.createElement("div", { style: { width: 90, height: 3, background: DARK, borderRadius: 2, margin: "2px 0" } }),
+          React.createElement("span", { style: { fontSize: 22, fontWeight: 800, color: DARK } }, cd)
+        )
+      )
+    );
+  };
+
+  const submit = () => {
+    if (done) return;
+    setDone(true);
+    onAnswer(na === correctAN && nb === correctBN);
+  };
+
+  return React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 16 } },
+    React.createElement("div", { style: { fontSize: 13, color: DARK, textAlign: "center", fontWeight: 600 } },
+      "Převeď oba zlomky na společného jmenovatele ",
+      React.createElement("strong", { style: { color: c.muted } }, cd), "."
+    ),
+    // first fraction: its row + LCD row
+    React.createElement("div", { style: {
+      background: c.bg, borderRadius: 14, padding: "12px 16px 14px",
+      border: `1.5px solid ${c.soft}`, width: "100%", maxWidth: BAR_W + 50
+    } },
+      React.createElement(RowGroup, { frac: a, val: na, setVal: setNa, color: c.primary, softColor: c.soft })
+    ),
+    // second fraction: its row + LCD row
+    React.createElement("div", { style: {
+      background: "#EEF6FF", borderRadius: 14, padding: "12px 16px 14px",
+      border: `1.5px solid ${c.secondary}`, width: "100%", maxWidth: BAR_W + 50
+    } },
+      React.createElement(RowGroup, { frac: b, val: nb, setVal: setNb, color: c.secondary, softColor: "#DDF0FF" })
+    ),
+    React.createElement(Btn, { c, disabled: done, onClick: submit }, "✓")
+  );
 }
 function ClockAddEnv({ question, onAnswer, c }) {
   const { a, b, result } = question;
@@ -991,6 +1119,14 @@ const SEQUENCES = [
     envs: [
       {
         step: 1,
+        name: "Přepočet na zeď",
+        desc: "Převeď oba zlomky na společného jmenovatele.",
+        comp: WallConvertEnv,
+        genPool: poolAddDiff,
+        needsNotepad: false
+      },
+      {
+        step: 2,
         name: "Zlomkov\xE1 ze\u010F",
         desc: "Najdi spole\u010Dn\xE9ho jmenovatele pomoc\xED v\xFDse\u010D\xED.",
         comp: WallFindDenomEnv,
@@ -998,7 +1134,7 @@ const SEQUENCES = [
         needsNotepad: false
       },
       {
-        step: 2,
+        step: 3,
         name: "Hodiny",
         desc: "Se\u010Dti zlomky jako minuty na cifern\xEDku.",
         comp: ClockAddEnv,
@@ -1142,7 +1278,7 @@ function ZlomkyGame3() {
           const s = SEQUENCES[activeSeq];
           const newCompleted = Math.max(completedSteps[s.id], activeEnv + 1);
           setCompletedSteps((prev) => ({ ...prev, [s.id]: newCompleted }));
-          if (activeEnv === 2) {
+          if (activeEnv === SEQUENCES[activeSeq].envs.length - 1) {
             setWaitMsg(g.seqDone);
             setPhase("seqDone");
           } else {
