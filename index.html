@@ -1,0 +1,1371 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Zlomková zoo 3 – Zvídavě.cz</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
+  <script src="https://cdn.jsdelivr.net/npm/react@18/umd/react.production.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/react-dom@18/umd/react-dom.production.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:'Baloo 2','Segoe UI',sans-serif; background:#F0FDF8; }
+    button { font-family:inherit; transition:transform 0.1s; }
+    button:active:not(:disabled) { transform:scale(0.96); }
+    @keyframes fadeIn  { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:none} }
+    @keyframes bounce  { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-6px)} }
+    @keyframes popIn   { 0%{transform:scale(0) rotate(-12deg);opacity:0} 60%{transform:scale(1.3) rotate(4deg);opacity:1} 100%{transform:scale(1);opacity:1} }
+    .line-scroll::-webkit-scrollbar { display:none; }
+    #loading {
+      position:fixed; inset:0; background:#F0FDF8;
+      display:flex; flex-direction:column; align-items:center; justify-content:center;
+      gap:12px; z-index:9999;
+    }
+    .ld-emoji { font-size:52px; animation:bounce 1.5s infinite; }
+    .ld-text  { font-size:15px; color:#9CA3AF; }
+  </style>
+</head>
+<body>
+  <div id="loading">
+    <div class="ld-emoji">🦊</div>
+    <div class="ld-text">Načítám hru…</div>
+  </div>
+  <div id="root"></div>
+  <script>
+const { useState, useEffect, useCallback, useRef, useMemo } = React;
+const DARK = "#0E1F2B";
+const CORRECT_COLOR = "#22C55E";
+const SEQ_PALETTES = [
+  { primary: "#FF5733", secondary: "#FF8C66", soft: "#FFD6CB", bg: "#FFF4F1", muted: "#CC3A1A" },
+  // A – korálová
+  { primary: "#0094C6", secondary: "#00C9F0", soft: "#B3EEF9", bg: "#EDFBFF", muted: "#006F94" },
+  // B – azurová
+  { primary: "#8B00CC", secondary: "#CC66FF", soft: "#ECC6FF", bg: "#F9EEFF", muted: "#6600AA" }
+  // C – fuchsiová
+];
+const gcd = (a, b) => b === 0 ? a : gcd(b, a % b);
+const lcm = (a, b) => a * b / gcd(a, b);
+const simplify = (n, d) => {
+  const g = gcd(Math.abs(n), d);
+  return { n: n / g, d: d / g };
+};
+function fmtGuide(msg, q) {
+  if (!msg || !q) return msg || "";
+  const an = q.a?.n ?? "", ad = q.a?.d ?? "", bn = q.b?.n ?? "", bd = q.b?.d ?? "";
+  const rn = q.result?.n ?? "", rd = q.result?.d ?? "";
+  return msg.replace(/\{an\}/g, an).replace(/\{ad\}/g, ad).replace(/\{bn\}/g, bn).replace(/\{bd\}/g, bd).replace(/\{rn\}/g, rn).replace(/\{rd\}/g, rd);
+}
+function readingTime(msg) {
+  const words = (msg || "").split(/\s+/).length;
+  return Math.min(6e3, Math.max(2200, words * 260));
+}
+const GUIDES = {
+  A: {
+    emoji: "\u{1F98A}",
+    name: "Li\u0161ka",
+    seqDesc: "T\u0159i zp\u016Fsoby jak vid\u011Bt s\u010D\xEDt\xE1n\xED zlomk\u016F se stejn\xFDm jmenovatelem.",
+    correct: [
+      "Vid\u011Bl/a jsi jak se d\xEDly skl\xE1daj\xED dohromady. Jak jsi to po\u010D\xEDtal/a?",
+      "\u010Citatele se s\u010D\xEDtaj\xED, jmenovatel z\u016Fst\xE1v\xE1. Vid\u011Bl/a jsi to na zdi?",
+      "{an}/{ad} + {bn}/{bd} \u2013 trefil/a jsi to. Co ti pomohlo?"
+    ],
+    reflect: [
+      "Co t\u011B vedlo k t\xE9 volb\u011B?",
+      "Jak jsi p\u0159em\xFD\u0161lel/a o jmenovateli?",
+      "Kde jsi si nebyl/a jist\xFD/\xE1?"
+    ],
+    notepad: "Tuhle si vezmi se\u0161it. Nakresli si ze\u010F a skok. A\u017E bude\u0161 m\xEDt v\xFDsledek, vra\u0165 se.",
+    abstract: "Zkus to bez obr\xE1zku. Jmenovatel z\u016Fst\xE1v\xE1, s\u010D\xEDt\xE1\u0161 jen \u010Ditatele. Jak by to vypadalo na zdi?",
+    seqDone: "Pro\u0161el/a jsi v\u0161echny t\u0159i zp\u016Fsoby. Co ti nejv\xEDc sedlo \u2013 ze\u010F, osa, nebo \u010D\xEDsla?"
+  },
+  B: {
+    emoji: "\u{1F428}",
+    name: "Koala",
+    seqDesc: "T\u0159i zp\u016Fsoby jak vid\u011Bt s\u010D\xEDt\xE1n\xED zlomk\u016F s r\u016Fzn\xFDmi jmenovateli.",
+    correct: [
+      "R\u016Fzn\xE9 jmenovatele \u2013 a p\u0159esto jsi to zvl\xE1dl/a. Jak jsi na\u0161el/la spole\u010Dn\xFD d\xEDl?",
+      "P\u0159evod na spole\u010Dn\xE9ho jmenovatele jsi ud\u011Blal/a spr\xE1vn\u011B. Co ti pomohlo ho naj\xEDt?",
+      "{an}/{ad} + {bn}/{bd} \u2013 trefil/a jsi to. Jak jsi p\u0159em\xFD\u0161lel/a?"
+    ],
+    reflect: [
+      "Jak jsi hledal/a spole\u010Dn\xE9ho jmenovatele?",
+      "Co bylo t\u011B\u017E\u0161\xED \u2013 naj\xEDt jmenovatele, nebo pak se\u010D\xEDst?",
+      "Kde jsi se zastavil/a?"
+    ],
+    notepad: "Tohle se dob\u0159e po\u010D\xEDt\xE1 na pap\xED\u0159e. Vezmi se\u0161it, najdi spole\u010Dn\xE9ho jmenovatele a pak se vra\u0165.",
+    abstract: "Zkus to bez hodin. Jak by sis to nakreslil/a na zdi?",
+    seqDone: "Vid\u011Bl/a jsi zlomkovou ze\u010F, hodiny i recept. Co ti ze v\u0161eho d\xE1valo nejv\u011Bt\u0161\xED smysl?"
+  },
+  C: {
+    emoji: "\u{1F9A9}",
+    name: "Plame\u0148\xE1k",
+    seqDesc: "T\u0159i zp\u016Fsoby jak vid\u011Bt od\u010D\xEDt\xE1n\xED zlomk\u016F.",
+    correct: [
+      "Odebral/a jsi spr\xE1vn\xFD kus. Jak jsi v\u011Bd\u011Bl/a kolik zbyde?",
+      "{an}/{ad} \u2212 {bn}/{bd} \u2013 trefil/a jsi to. Co jsi po\u010D\xEDtal/a jako prvn\xED?",
+      "Zbytek jsi spr\xE1vn\u011B ur\u010Dil/a. Jak jsi p\u0159em\xFD\u0161lel/a o tom co odeb\xEDr\xE1\u0161?"
+    ],
+    reflect: [
+      "Co t\u011B vedlo k t\xE9 volb\u011B?",
+      "Jak jsi p\u0159em\xFD\u0161lel/a o zbytku?",
+      "Kde jsi si nebyl/a jist\xFD/\xE1?"
+    ],
+    notepad: "Tohle si nejd\u0159\xEDv nakresli v se\u0161it\u011B. Pln\xE1 sklenice, odlit\xED, co zbyde.",
+    abstract: "Zkus to bez obr\xE1zku. Jak by to vypadalo na kruhu?",
+    seqDone: "Kruh, sklenice, osa \u2013 t\u0159i pohledy na od\u010D\xEDt\xE1n\xED. Co bylo nejjasn\u011Bj\u0161\xED?"
+  }
+};
+function Btn({ disabled, onClick, children, c, outline, small }) {
+  const bg = outline ? "white" : disabled ? "#CBD5E1" : c.primary;
+  const col = outline ? c.primary : "white";
+  const bdr = outline ? c.primary : "transparent";
+  return /* @__PURE__ */ React.createElement("button", { onClick, disabled, style: {
+    background: bg,
+    color: col,
+    border: `2px solid ${bdr}`,
+    borderRadius: 30,
+    padding: small ? "8px 20px" : "11px 32px",
+    fontSize: small ? 13 : 15,
+    minHeight: 44,
+    fontFamily: "inherit",
+    fontWeight: 700,
+    cursor: disabled ? "not-allowed" : "pointer",
+    transition: "transform 0.1s"
+  } }, children);
+}
+function FractionInput({ value, onChange, maxN = 20, maxD = 20, c, disabled }) {
+  const { n, d } = value;
+  const adj = (field, delta) => {
+    if (disabled) return;
+    if (field === "n") onChange({ n: Math.max(0, Math.min(maxN, n + delta)), d });
+    else onChange({ n, d: Math.max(1, Math.min(maxD, d + delta)) });
+  };
+  const Step = ({ field, delta }) => /* @__PURE__ */ React.createElement("button", { onClick: () => adj(field, delta), disabled, style: {
+    width: 44,
+    height: 44,
+    borderRadius: "50%",
+    border: `2px solid ${c.secondary}`,
+    background: "white",
+    color: c.primary,
+    fontSize: 22,
+    fontWeight: 700,
+    cursor: disabled ? "not-allowed" : "pointer",
+    fontFamily: "inherit",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center"
+  } }, delta > 0 ? "+" : "\u2212");
+  const num = { fontSize: 34, fontWeight: 800, color: DARK, minWidth: 48, textAlign: "center" };
+  return /* @__PURE__ */ React.createElement("div", { style: { display: "inline-flex", flexDirection: "column", alignItems: "center", gap: 4 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8 } }, /* @__PURE__ */ React.createElement(Step, { field: "n", delta: -1 }), /* @__PURE__ */ React.createElement("div", { style: num }, n), /* @__PURE__ */ React.createElement(Step, { field: "n", delta: 1 })), /* @__PURE__ */ React.createElement("div", { style: { width: 110, height: 3, background: DARK, borderRadius: 2 } }), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8 } }, /* @__PURE__ */ React.createElement(Step, { field: "d", delta: -1 }), /* @__PURE__ */ React.createElement("div", { style: num }, d), /* @__PURE__ */ React.createElement(Step, { field: "d", delta: 1 })));
+}
+function Frac({ n, d, color, size = 22 }) {
+  return /* @__PURE__ */ React.createElement("span", { style: {
+    display: "inline-flex",
+    flexDirection: "column",
+    alignItems: "center",
+    fontWeight: 800,
+    color: color || DARK,
+    lineHeight: 1.1,
+    verticalAlign: "middle",
+    fontSize: size,
+    margin: "0 4px"
+  } }, /* @__PURE__ */ React.createElement("span", null, n), /* @__PURE__ */ React.createElement("span", { style: { width: "100%", height: 2, background: color || DARK, borderRadius: 1 } }), /* @__PURE__ */ React.createElement("span", null, d));
+}
+function WallAddSameEnv({ question, onAnswer, c }) {
+  const { a, b, result } = question;
+  const [sel, setSel] = useState(null);
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    setSel(null);
+    setDone(false);
+  }, [question]);
+  const d = a.d;
+  const options = useMemo(() => {
+    const rawD = question.resultRaw ? question.resultRaw.d : d;
+    const rawN = question.resultRaw ? question.resultRaw.n : result.n;
+    const wrongs = /* @__PURE__ */ new Set();
+    const candidates = [];
+    for (let delta = 1; candidates.length < 4; delta++) {
+      if (rawN + delta <= rawD * 2) candidates.push(rawN + delta);
+      if (rawN - delta >= 1) candidates.push(rawN - delta);
+    }
+    const wrongList = candidates.filter((n) => n !== rawN).slice(0, 2);
+    return shuffle([
+      { n: rawN, d: rawD, isCorrect: true },
+      { n: wrongList[0], d: rawD, isCorrect: false },
+      { n: wrongList[1], d: rawD, isCorrect: false }
+    ]);
+  }, [question]);
+  const sectorPath = (i, total, cx, cy, r) => {
+    const sa = 360 / total;
+    const s = (i * sa - 90) * Math.PI / 180, e = ((i + 1) * sa - 90) * Math.PI / 180;
+    const x1 = cx + r * Math.cos(s), y1 = cy + r * Math.sin(s);
+    const x2 = cx + r * Math.cos(e), y2 = cy + r * Math.sin(e);
+    return `M${cx},${cy} L${x1},${y1} A${r},${r} 0 ${sa > 180 ? 1 : 0} 1 ${x2},${y2} Z`;
+  };
+  const PieSmall = ({ filledN, totalD, label }) => {
+    const cx = 50, cy = 50, r = 42;
+    return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 4 } }, /* @__PURE__ */ React.createElement("svg", { width: 100, height: 100, viewBox: "0 0 100 100" }, Array.from({ length: totalD }).map((_, i) => /* @__PURE__ */ React.createElement(
+      "path",
+      {
+        key: i,
+        d: sectorPath(i, totalD, cx, cy, r),
+        fill: i < filledN ? c.secondary : c.soft,
+        stroke: "white",
+        strokeWidth: 1.5
+      }
+    )), /* @__PURE__ */ React.createElement("circle", { cx, cy, r, fill: "none", stroke: c.primary, strokeWidth: 2 })), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 14, fontWeight: 800, color: c.primary } }, label));
+  };
+  const PieRing = ({ filledN, totalD, selected, size = 80 }) => {
+    const cx = size / 2, cy = size / 2, r = size / 2 - 6;
+    const fill = selected ? c.primary : c.secondary;
+    return /* @__PURE__ */ React.createElement("svg", { width: size, height: size, viewBox: `0 0 ${size} ${size}` }, Array.from({ length: totalD }).map((_, i) => /* @__PURE__ */ React.createElement(
+      "path",
+      {
+        key: i,
+        d: sectorPath(i, totalD, cx, cy, r),
+        fill: i < filledN ? fill : c.soft,
+        stroke: "white",
+        strokeWidth: 1.5,
+        style: { transition: "fill 0.15s" }
+      }
+    )), /* @__PURE__ */ React.createElement(
+      "circle",
+      {
+        cx,
+        cy,
+        r,
+        fill: "none",
+        stroke: selected ? c.primary : c.secondary,
+        strokeWidth: selected ? 2.5 : 1.5
+      }
+    ));
+  };
+  const PieOption = ({ filledN, totalD, label, selected }) => {
+    const wholes = Math.floor(filledN / totalD);
+    const rem = filledN % totalD;
+    const hasWhole = wholes > 0;
+    const size = hasWhole ? 62 : 80;
+    return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 3 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 3 } }, Array.from({ length: wholes }).map((_, i) => /* @__PURE__ */ React.createElement(PieRing, { key: i, filledN: totalD, totalD, selected, size })), (rem > 0 || !hasWhole) && /* @__PURE__ */ React.createElement(PieRing, { filledN: rem, totalD, selected, size })), /* @__PURE__ */ React.createElement("span", { style: {
+      fontSize: 13,
+      fontWeight: 700,
+      color: selected ? c.primary : c.muted
+    } }, label));
+  };
+  const submit = () => {
+    if (done || sel === null) return;
+    setDone(true);
+    onAnswer(options[sel].isCorrect);
+  };
+  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 16 } }, /* @__PURE__ */ React.createElement("div", { style: {
+    display: "flex",
+    alignItems: "center",
+    gap: 10,
+    flexWrap: "wrap",
+    justifyContent: "center"
+  } }, /* @__PURE__ */ React.createElement(PieSmall, { filledN: a.n, totalD: d, label: `${a.n}/${a.d}` }), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 28, fontWeight: 800, color: DARK, marginBottom: 20 } }, "+"), /* @__PURE__ */ React.createElement(PieSmall, { filledN: b.n, totalD: d, label: `${b.n}/${b.d}` }), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 28, fontWeight: 800, color: c.muted, marginBottom: 20 } }, "="), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 28, fontWeight: 800, color: c.muted, marginBottom: 20 } }, "?")), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" } }, options.map((opt, i) => /* @__PURE__ */ React.createElement("button", { key: i, onClick: () => !done && setSel(i), style: {
+    background: sel === i ? c.bg : "white",
+    border: `2px solid ${sel === i ? c.primary : c.soft}`,
+    borderRadius: 16,
+    padding: "10px 12px",
+    cursor: done ? "default" : "pointer",
+    transition: "all 0.15s"
+  } }, /* @__PURE__ */ React.createElement(
+    PieOption,
+    {
+      filledN: opt.n,
+      totalD: opt.d,
+      label: `${opt.n}/${opt.d}`,
+      selected: sel === i
+    }
+  )))), /* @__PURE__ */ React.createElement(Btn, { c, disabled: done || sel === null, onClick: submit }, "\u2713"));
+}
+function NumberLineJumpEnv({ question, onAnswer, c }) {
+  const { a, b, result, op } = question;
+  const [pos, setPos] = useState(op === "add" ? 0 : 1);
+  const [placed, setPlaced] = useState(false);
+  const [done, setDone] = useState(false);
+  const [result2, setResult2] = useState(null);
+  const [showHint, setShowHint] = useState(false);
+  const svgRef = useRef(null);
+  const drag = useRef(false);
+  useEffect(() => {
+    setPos(op === "add" ? 0 : 1);
+    setPlaced(false);
+    setDone(false);
+    setResult2(null);
+    setShowHint(false);
+    drag.current = false;
+  }, [question]);
+  const hintD = lcm(a.d, b.d);
+  const PAD = 40, W = 320, H = 140, LY = 70, TL = W - PAD * 2;
+  const maxVal = 2;
+  const toX = (v) => PAD + v / maxVal * TL;
+  const toV = (x) => Math.max(0, Math.min(maxVal, (x - PAD) / TL * maxVal));
+  const getX = (e) => e.touches ? e.touches[0].clientX : e.clientX;
+  const onMove = useCallback((e) => {
+    if (!drag.current || !svgRef.current) return;
+    const r = svgRef.current.getBoundingClientRect();
+    setPos(toV((getX(e) - r.left) * (W / r.width)));
+    setPlaced(true);
+  }, []);
+  const endDrag = useCallback(() => {
+    drag.current = false;
+  }, []);
+  useEffect(() => {
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", endDrag);
+    window.addEventListener("touchmove", onMove, { passive: false });
+    window.addEventListener("touchend", endDrag);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", endDrag);
+      window.removeEventListener("touchmove", onMove);
+      window.removeEventListener("touchend", endDrag);
+    };
+  }, [onMove, endDrag]);
+  const correctVal = result.n / result.d;
+  const tolerance = 1.5 / result.d / maxVal;
+  const ok = Math.abs(pos - correctVal) <= tolerance;
+  const startX = op === "add" ? toX(0) : toX(a.n / a.d);
+  const jumpX = op === "add" ? toX(a.n / a.d) : toX(a.n / a.d - b.n / b.d);
+  const hx = toX(pos);
+  const cx2 = toX(correctVal);
+  const submit = () => {
+    if (done || !placed) return;
+    setDone(true);
+    setResult2(ok);
+    setTimeout(() => onAnswer(ok), 1200);
+  };
+  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 20, fontWeight: 800 } }, /* @__PURE__ */ React.createElement(Frac, { n: a.n, d: a.d, color: c.primary }), /* @__PURE__ */ React.createElement("span", null, op === "add" ? "+" : "\u2212"), /* @__PURE__ */ React.createElement(Frac, { n: b.n, d: b.d, color: c.primary }), /* @__PURE__ */ React.createElement("span", null, "="), /* @__PURE__ */ React.createElement("span", { style: { color: c.muted } }, "?")), /* @__PURE__ */ React.createElement(
+    "svg",
+    {
+      ref: svgRef,
+      width: W,
+      height: H,
+      viewBox: `0 0 ${W} ${H}`,
+      style: { overflow: "visible", touchAction: "none", width: "100%", maxWidth: W, cursor: done ? "default" : "pointer" },
+      onClick: (e) => {
+        if (done || drag.current) return;
+        const r = svgRef.current.getBoundingClientRect();
+        setPos(toV((e.clientX - r.left) * (W / r.width)));
+        setPlaced(true);
+      }
+    },
+    /* @__PURE__ */ React.createElement("rect", { x: PAD, y: LY - 4, width: TL, height: 8, rx: 4, fill: c.soft }),
+    /* @__PURE__ */ React.createElement("polygon", { points: `${PAD - 4},${LY} ${PAD - 14},${LY - 6} ${PAD - 14},${LY + 6}`, fill: DARK }),
+    /* @__PURE__ */ React.createElement("polygon", { points: `${PAD + TL + 4},${LY} ${PAD + TL + 14},${LY - 6} ${PAD + TL + 14},${LY + 6}`, fill: DARK }),
+    showHint && Array.from({ length: hintD * maxVal - 1 }).map((_, i) => {
+      const v = (i + 1) / hintD;
+      const isWhole = Number.isInteger(v);
+      return /* @__PURE__ */ React.createElement("line", { key: i,
+        x1: toX(v), y1: LY - (isWhole ? 12 : 6), x2: toX(v), y2: LY + (isWhole ? 12 : 6),
+        stroke: c.secondary, strokeWidth: isWhole ? 2 : 1.2, opacity: 0.7
+      });
+    }),
+    [0, 1, 2].map((v) => /* @__PURE__ */ React.createElement("g", { key: v },
+      /* @__PURE__ */ React.createElement("line", { x1: toX(v), y1: LY - 12, x2: toX(v), y2: LY + 12, stroke: DARK, strokeWidth: 2 }),
+      /* @__PURE__ */ React.createElement("text", { x: toX(v), y: LY + 28, textAnchor: "middle", fontSize: 13, fontWeight: "bold", fill: DARK, fontFamily: "inherit" }, v)
+    )),
+    result2 !== null && /* @__PURE__ */ React.createElement("g", null,
+      /* @__PURE__ */ React.createElement("line", { x1: cx2, y1: LY - 24, x2: cx2, y2: LY + 24, stroke: CORRECT_COLOR, strokeWidth: 2.5, strokeDasharray: "4,3" }),
+      /* @__PURE__ */ React.createElement("circle", { cx: cx2, cy: LY - 30, r: 14, fill: CORRECT_COLOR }),
+      /* @__PURE__ */ React.createElement("text", { x: cx2, y: LY - 25, textAnchor: "middle", fontSize: 10, fill: "white", fontFamily: "inherit", fontWeight: "bold" }, result.n, "/", result.d)
+    ),
+    !done && /* @__PURE__ */ React.createElement("g", {
+      style: { cursor: "grab" },
+      onMouseDown: (e) => { if (!done) { drag.current = true; e.preventDefault(); } },
+      onTouchStart: (e) => { if (!done) { drag.current = true; e.preventDefault(); } }
+    },
+      /* @__PURE__ */ React.createElement("polygon", {
+        points: `${hx},${LY - 6} ${hx - 9},${LY - 22} ${hx + 9},${LY - 22}`,
+        fill: placed ? c.primary : "#BBB",
+        stroke: "white", strokeWidth: 1.5,
+        style: { transition: "fill 0.2s" }
+      }),
+      !placed && /* @__PURE__ */ React.createElement("text", {
+        x: hx, y: LY - 10, textAnchor: "middle", fontSize: 11,
+        fill: "#999", fontFamily: "inherit", fontWeight: "bold",
+        style: { pointerEvents: "none" }
+      }, "?")
+    ),
+    done && /* @__PURE__ */ React.createElement("polygon", {
+      points: `${hx},${LY - 6} ${hx - 9},${LY - 22} ${hx + 9},${LY - 22}`,
+      fill: result2 ? CORRECT_COLOR : "#EF4444",
+      stroke: "white", strokeWidth: 1.5
+    })
+  ), !done && /* @__PURE__ */ React.createElement("button", { onClick: () => setShowHint((h) => !h), style: {
+    background: showHint ? c.soft : "white",
+    border: `1.5px solid ${c.secondary}`,
+    borderRadius: 20,
+    padding: "6px 16px",
+    fontSize: 12,
+    color: c.muted,
+    fontFamily: "inherit",
+    cursor: "pointer",
+    fontWeight: 600,
+    minHeight: 36
+  } }, showHint ? "Skr\xFDt d\xEDlky" : "\u{1F4A1} Uk\xE1zat d\xEDlky"), /* @__PURE__ */ React.createElement(Btn, { c, disabled: done || !placed, onClick: submit }, "\u2713"));
+}
+function AbstractAddSameEnv({ question, onAnswer, c }) {
+  const { a, b, result } = question;
+  const [frac, setFrac] = useState({ n: 1, d: a.d });
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    setFrac({ n: 1, d: a.d });
+    setDone(false);
+  }, [question]);
+  const submit = () => {
+    if (done) return;
+    setDone(true);
+    onAnswer(eqFrac(frac.n, frac.d, result.n, result.d));
+  };
+  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 20 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 24, fontWeight: 800 } }, /* @__PURE__ */ React.createElement(Frac, { n: a.n, d: a.d, color: c.primary, size: 28 }), /* @__PURE__ */ React.createElement("span", null, "+"), /* @__PURE__ */ React.createElement(Frac, { n: b.n, d: b.d, color: c.primary, size: 28 }), /* @__PURE__ */ React.createElement("span", null, "="), /* @__PURE__ */ React.createElement("span", { style: { color: c.muted, fontSize: 28 } }, "?")), /* @__PURE__ */ React.createElement(FractionInput, { value: frac, onChange: setFrac, c, disabled: done, maxN: 20, maxD: 20 }), /* @__PURE__ */ React.createElement(Btn, { c, disabled: done, onClick: submit }, "\u2713"));
+}
+function WallFindDenomEnv({ question, onAnswer, c }) {
+  const { a, b, result } = question;
+  const [done, setDone] = useState(false);
+  const [sel, setSel] = useState(null);
+  const [line, setLine] = useState([]);
+  useEffect(() => {
+    setLine([]);
+    setDone(false);
+    setSel(null);
+  }, [question]);
+  const BAR_W = 300, TILE_H = 44, GAP = 3;
+  const commonD = lcm(a.d, b.d);
+  const rowsDef = [
+    { d: a.d, color: c.primary, softColor: c.soft },
+    { d: b.d, color: c.secondary, softColor: c.soft },
+    { d: commonD, color: c.muted, softColor: "#F0F0F0" }
+  ];
+  const rows = [...new Map(rowsDef.map((r) => [r.d, r])).values()].sort((x, y) => x.d - y.d);
+  const inLine = (ri, ti) => line.some((l) => l.ri === ri && l.ti === ti);
+  const toggleTile = (ri, ti) => {
+    if (done) return;
+    setLine(
+      (prev) => inLine(ri, ti) ? prev.filter((l) => !(l.ri === ri && l.ti === ti)) : [...prev, { ri, ti }]
+    );
+  };
+  const tw = (ri) => BAR_W / rows[ri].d;
+  const lineValue = line.reduce((sum, l) => sum + commonD / rows[l.ri].d, 0);
+  const resultRawN = question.resultRaw ? question.resultRaw.n : result.n * (commonD / result.d);
+  const opts = useMemo(() => {
+    const rn = result.n, rd = result.d;
+    const candidates = [];
+    for (let delta = 1; candidates.length < 4; delta++) {
+      const up = simplify(rn + delta, rd);
+      const down = simplify(Math.max(1, rn - delta), rd);
+      if (up.n !== rn || up.d !== rd) candidates.push(up);
+      if (down.n !== rn || down.d !== rd) candidates.push(down);
+    }
+    const seen = /* @__PURE__ */ new Set([`${rn}/${rd}`]);
+    const wrongs = [];
+    for (const w of candidates) {
+      const key = `${w.n}/${w.d}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        wrongs.push(w);
+      }
+      if (wrongs.length >= 2) break;
+    }
+    return shuffle([result, ...wrongs]);
+  }, [question]);
+  const submit = () => {
+    if (done || sel === null) return;
+    setDone(true);
+    onAnswer(eqFrac(opts[sel].n, opts[sel].d, result.n, result.d));
+  };
+  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 10 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 20, fontWeight: 800 } }, /* @__PURE__ */ React.createElement(Frac, { n: a.n, d: a.d, color: c.primary }), /* @__PURE__ */ React.createElement("span", null, "+"), /* @__PURE__ */ React.createElement(Frac, { n: b.n, d: b.d, color: c.primary }), /* @__PURE__ */ React.createElement("span", null, "="), /* @__PURE__ */ React.createElement("span", { style: { color: c.muted } }, "?")), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: GAP } }, rows.map((row, ri) => /* @__PURE__ */ React.createElement(
+    "svg",
+    {
+      key: ri,
+      width: BAR_W,
+      height: TILE_H + GAP,
+      viewBox: `0 0 ${BAR_W} ${TILE_H + GAP}`,
+      style: { display: "block", cursor: "pointer" }
+    },
+    Array.from({ length: row.d }).map((_, ti) => {
+      const x = ti * tw(ri);
+      const active = inLine(ri, ti);
+      const tileW = tw(ri);
+      const isFinest = ri === rows.length - 1;
+      const labelFits = tileW >= 22;
+      const labelSize = Math.min(10, tileW * 0.38);
+      return /* @__PURE__ */ React.createElement("g", { key: ti, onClick: () => toggleTile(ri, ti) }, /* @__PURE__ */ React.createElement(
+        "rect",
+        {
+          x: x + 1,
+          y: 2,
+          width: tileW - 2,
+          height: TILE_H - 2,
+          rx: 5,
+          fill: active ? row.color : row.softColor,
+          stroke: active ? row.color : "#E5E7EB",
+          strokeWidth: active ? 0 : 1,
+          style: { transition: "fill 0.15s" }
+        }
+      ), isFinest && labelFits && ti === 0 && /* @__PURE__ */ React.createElement(
+        "text",
+        {
+          x: x + tileW / 2,
+          y: TILE_H / 2 + 4,
+          textAnchor: "middle",
+          fontSize: labelSize,
+          fill: active ? "white" : c.muted,
+          fontFamily: "inherit",
+          fontWeight: "600",
+          style: { pointerEvents: "none" }
+        },
+        "1/",
+        row.d
+      ), active && /* @__PURE__ */ React.createElement(
+        "polygon",
+        {
+          points: `${x + tileW / 2 - 5},${TILE_H - 2} ${x + tileW / 2 + 5},${TILE_H - 2} ${x + tileW / 2},${TILE_H + GAP}`,
+          fill: row.color,
+          opacity: 0.6
+        }
+      ));
+    })
+  ))), /* @__PURE__ */ React.createElement("div", { style: { position: "relative", width: BAR_W } }, /* @__PURE__ */ React.createElement("div", { style: {
+    width: BAR_W,
+    height: TILE_H,
+    borderRadius: 8,
+    background: "#F8FAFC",
+    border: `2px dashed ${c.soft}`,
+    display: "flex",
+    alignItems: "center",
+    overflowX: "auto",
+    overflowY: "hidden",
+    WebkitOverflowScrolling: "touch",
+    scrollbarWidth: "none"
+    // Firefox
+  } }, /* @__PURE__ */ React.createElement("style", null, ".line-scroll::-webkit-scrollbar{display:none}"), line.length === 0 && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 12, color: "#CBD5E1", marginLeft: 12, flexShrink: 0 } }, "\u2192"), line.map((l, idx) => {
+    const row = rows[l.ri];
+    const wPx = tw(l.ri);
+    return /* @__PURE__ */ React.createElement("div", { key: idx, onClick: () => toggleTile(l.ri, l.ti), style: {
+      height: "100%",
+      width: wPx,
+      minWidth: wPx,
+      background: row.color,
+      opacity: 0.85,
+      borderRight: "2px solid white",
+      cursor: "pointer",
+      flexShrink: 0
+    } });
+  })), line.reduce((sum, l) => sum + tw(l.ri), 0) > BAR_W && /* @__PURE__ */ React.createElement("div", { style: {
+    position: "absolute",
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: 28,
+    background: `linear-gradient(to right, transparent, ${c.soft})`,
+    borderRadius: "0 8px 8px 0",
+    pointerEvents: "none",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    paddingRight: 4,
+    fontSize: 12,
+    color: c.primary,
+    fontWeight: 700
+  } }, "\u203A")), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center" } }, opts.map((opt, i) => /* @__PURE__ */ React.createElement("button", { key: i, onClick: () => !done && setSel(i), style: {
+    padding: "10px 20px",
+    borderRadius: 14,
+    minHeight: 44,
+    background: sel === i ? c.bg : "white",
+    border: `2px solid ${sel === i ? c.primary : c.soft}`,
+    fontSize: 18,
+    fontWeight: 800,
+    color: DARK,
+    cursor: done ? "default" : "pointer",
+    fontFamily: "inherit"
+  } }, opt.n, "/", opt.d))), /* @__PURE__ */ React.createElement(Btn, { c, disabled: done || sel === null, onClick: submit }, "\u2713"));
+}
+function ClockAddEnv({ question, onAnswer, c }) {
+  const { a, b, result } = question;
+  const [sel, setSel] = useState([]);
+  const [done, setDone] = useState(false);
+  const svgRef = useRef(null);
+  useEffect(() => {
+    setSel([]);
+    setDone(false);
+  }, [question]);
+  const totalSectors = 12;
+  // Pool guarantees a.d and b.d divide 12 → these are always exact integers
+  const aMinutes = a.n * (12 / a.d);
+  const bMinutes = b.n * (12 / b.d);
+  const resultMinutes = question.resultRaw
+    ? question.resultRaw.n * (12 / question.resultRaw.d)
+    : result.n * (12 / result.d);
+  const CX = 130, CY = 130, R = 95;
+  const path = (i) => {
+    const sa = 360 / totalSectors;
+    const s = (i * sa - 90) * Math.PI / 180, e = ((i + 1) * sa - 90) * Math.PI / 180;
+    const x1 = CX + R * Math.cos(s), y1 = CY + R * Math.sin(s);
+    const x2 = CX + R * Math.cos(e), y2 = CY + R * Math.sin(e);
+    return `M${CX},${CY} L${x1},${y1} A${R},${R} 0 0 1 ${x2},${y2} Z`;
+  };
+  const toggle = (i) => {
+    if (done) return;
+    setSel((p) => p.includes(i) ? p.filter((x) => x !== i) : [...p, i]);
+  };
+  // Compute sector from pointer position (works for both mouse and touch)
+  const sectorFromEvent = (clientX, clientY) => {
+    const svg = svgRef.current;
+    if (!svg) return -1;
+    const rect = svg.getBoundingClientRect();
+    const scaleX = 260 / rect.width;
+    const scaleY = 260 / rect.height;
+    const px = (clientX - rect.left) * scaleX;
+    const py = (clientY - rect.top) * scaleY;
+    const dx = px - CX, dy = py - CY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist < 10 || dist > R + 6) return -1; // center dot or outside
+    let angle = Math.atan2(dy, dx) * 180 / Math.PI + 90;
+    if (angle < 0) angle += 360;
+    return Math.floor(angle / (360 / totalSectors)) % totalSectors;
+  };
+  const handleClick = (e) => {
+    if (done) return;
+    const idx = sectorFromEvent(e.clientX, e.clientY);
+    if (idx >= 0) toggle(idx);
+  };
+  const handleTouch = (e) => {
+    if (done) return;
+    e.preventDefault();
+    const t = e.changedTouches[0];
+    const idx = sectorFromEvent(t.clientX, t.clientY);
+    if (idx >= 0) toggle(idx);
+  };
+  const submit = () => {
+    if (done) return;
+    setDone(true);
+    onAnswer(sel.length === resultMinutes);
+  };
+  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 14 } },
+    /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 20, fontWeight: 800 } },
+      /* @__PURE__ */ React.createElement(Frac, { n: a.n, d: a.d, color: c.primary }),
+      /* @__PURE__ */ React.createElement("span", null, "+"),
+      /* @__PURE__ */ React.createElement(Frac, { n: b.n, d: b.d, color: c.primary }),
+      /* @__PURE__ */ React.createElement("span", null, "="),
+      /* @__PURE__ */ React.createElement("span", { style: { color: c.muted } }, "?")),
+    /* @__PURE__ */ React.createElement("div", { style: {
+      fontSize: 12, color: c.muted, background: c.soft, borderRadius: 8,
+      padding: "4px 12px", border: `1px solid ${c.secondary}`
+    } }, a.n, "/", a.d, " hodiny = ", aMinutes * 5, " min \xA0|\xA0 ", b.n, "/", b.d, " hodiny = ", bMinutes * 5, " min"),
+    /* @__PURE__ */ React.createElement("svg", {
+      ref: svgRef,
+      width: 260, height: 260, viewBox: "0 0 260 260",
+      style: { cursor: done ? "default" : "pointer", touchAction: "none", userSelect: "none" },
+      onClick: handleClick,
+      onTouchEnd: handleTouch
+    },
+      /* @__PURE__ */ React.createElement("circle", { cx: CX, cy: CY, r: 118, fill: "white", stroke: "#DDD", strokeWidth: 1.5 }),
+      Array.from({ length: totalSectors }).map((_, i) =>
+        /* @__PURE__ */ React.createElement("path", {
+          key: i,
+          d: path(i),
+          fill: sel.includes(i) ? c.secondary : c.soft,
+          stroke: "white",
+          strokeWidth: 2,
+          style: { pointerEvents: "none", transition: "fill 0.18s" }
+        })
+      ),
+      /* @__PURE__ */ React.createElement("circle", { cx: CX, cy: CY, r: R, fill: "none", stroke: c.primary, strokeWidth: 3, style: { pointerEvents: "none" } }),
+      Array.from({ length: 12 }).map((_, i) => {
+        const a2 = (i * 30 - 90) * Math.PI / 180;
+        return /* @__PURE__ */ React.createElement("g", { key: i, style: { pointerEvents: "none" } },
+          /* @__PURE__ */ React.createElement("line", {
+            x1: CX + 100 * Math.cos(a2), y1: CY + 100 * Math.sin(a2),
+            x2: CX + 110 * Math.cos(a2), y2: CY + 110 * Math.sin(a2),
+            stroke: c.muted, strokeWidth: 2
+          }),
+          /* @__PURE__ */ React.createElement("text", {
+            x: CX + 118 * Math.cos(a2), y: CY + 118 * Math.sin(a2) + 4,
+            textAnchor: "middle", fontSize: 10, fill: c.muted, fontFamily: "inherit"
+          }, i === 0 ? 12 : i)
+        );
+      }),
+      /* @__PURE__ */ React.createElement("circle", { cx: CX, cy: CY, r: 8, fill: c.primary, style: { pointerEvents: "none" } })
+    ),
+    /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: c.muted } },
+      "Ozna\u010Deno: ", /* @__PURE__ */ React.createElement("strong", null, sel.length), " z 12 d\xEDl\u016F"),
+    /* @__PURE__ */ React.createElement(Btn, { c, disabled: done || sel.length === 0, onClick: submit }, "\u2713")
+  );
+}
+function RecipeAddEnv({ question, onAnswer, c }) {
+  const { a, b, result } = question;
+  const [frac, setFrac] = useState({ n: 1, d: 2 });
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    setFrac({ n: 1, d: 2 });
+    setDone(false);
+  }, [question]);
+  const ingredients = ["mouky \u{1F33E}", "cukru \u{1F36C}", "m\xE1sla \u{1F9C8}", "ml\xE9ka \u{1F95B}", "kakaa \u{1F36B}"];
+  const ing = ingredients[Math.abs(a.n * a.d + b.n) % ingredients.length];
+  const submit = () => {
+    if (done) return;
+    setDone(true);
+    onAnswer(eqFrac(frac.n, frac.d, result.n, result.d));
+  };
+  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 18 } }, /* @__PURE__ */ React.createElement("div", { style: {
+    background: c.bg,
+    border: `1.5px solid ${c.soft}`,
+    borderRadius: 14,
+    padding: "14px 18px",
+    textAlign: "center",
+    fontSize: 15,
+    color: DARK,
+    lineHeight: 1.6
+  } }, "Recept \u0159\xEDk\xE1: ", /* @__PURE__ */ React.createElement("strong", null, /* @__PURE__ */ React.createElement(Frac, { n: a.n, d: a.d, color: c.primary })), " hrnku ", ing, /* @__PURE__ */ React.createElement("br", null), "a je\u0161t\u011B ", /* @__PURE__ */ React.createElement("strong", null, /* @__PURE__ */ React.createElement(Frac, { n: b.n, d: b.d, color: c.primary })), " hrnku.", /* @__PURE__ */ React.createElement("br", null), "Kolik celkem?"), /* @__PURE__ */ React.createElement(FractionInput, { value: frac, onChange: setFrac, c, disabled: done, maxN: 20, maxD: 20 }), /* @__PURE__ */ React.createElement(Btn, { c, disabled: done, onClick: submit }, "\u2713"));
+}
+function CircleSubEnv({ question, onAnswer, c }) {
+  const { a, b, result } = question;
+  const [sel, setSel] = useState([]);
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    setSel([]);
+    setDone(false);
+  }, [question]);
+  const d = a.d;
+  const rawN = question.resultRaw ? question.resultRaw.n : result.n;
+  const sectorPath = (i, total, cx2, cy2, r2) => {
+    const sa = 360 / total;
+    const s = (i * sa - 90) * Math.PI / 180, e = ((i + 1) * sa - 90) * Math.PI / 180;
+    const x1 = cx2 + r2 * Math.cos(s), y1 = cy2 + r2 * Math.sin(s);
+    const x2 = cx2 + r2 * Math.cos(e), y2 = cy2 + r2 * Math.sin(e);
+    return `M${cx2},${cy2} L${x1},${y1} A${r2},${r2} 0 ${sa > 180 ? 1 : 0} 1 ${x2},${y2} Z`;
+  };
+  const SmallCircle = ({ filledN, totalD, label, labelColor, dimmed }) => {
+    const cx2 = 55, cy2 = 55, r2 = 44;
+    return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 4 } }, /* @__PURE__ */ React.createElement("svg", { width: 110, height: 110, viewBox: "0 0 110 110" }, Array.from({ length: totalD }).map((_, i) => /* @__PURE__ */ React.createElement(
+      "path",
+      {
+        key: i,
+        d: sectorPath(i, totalD, cx2, cy2, r2),
+        fill: i < filledN ? dimmed ? c.soft : c.secondary : "#F0F0F0",
+        stroke: i < filledN ? dimmed ? c.muted : c.primary : "#E0E0E0",
+        strokeWidth: 1.5
+      }
+    )), /* @__PURE__ */ React.createElement(
+      "circle",
+      {
+        cx: cx2,
+        cy: cy2,
+        r: r2,
+        fill: "none",
+        stroke: dimmed ? c.muted : c.primary,
+        strokeWidth: 2
+      }
+    ), dimmed && /* @__PURE__ */ React.createElement(React.Fragment, null)), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 14, fontWeight: 800, color: labelColor || c.primary } }, label));
+  };
+  const cx = 90, cy = 90, r = 76;
+  const toggle = (i) => {
+    if (done) return;
+    setSel((p) => p.includes(i) ? p.filter((x) => x !== i) : [...p, i]);
+  };
+  const submit = () => {
+    if (done) return;
+    setDone(true);
+    onAnswer(sel.length === rawN);
+  };
+  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 14 } }, /* @__PURE__ */ React.createElement("div", { style: {
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+    flexWrap: "wrap",
+    justifyContent: "center"
+  } }, /* @__PURE__ */ React.createElement(SmallCircle, { filledN: a.n, totalD: d, label: `${a.n}/${a.d}` }), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 28, fontWeight: 800, color: DARK, marginBottom: 20 } }, "\u2212"), /* @__PURE__ */ React.createElement(SmallCircle, { filledN: b.n, totalD: d, label: `${b.n}/${b.d}`, dimmed: true }), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 28, fontWeight: 800, color: c.muted, marginBottom: 20 } }, "="), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 4 } }, /* @__PURE__ */ React.createElement("svg", { width: 180, height: 180, viewBox: "0 0 180 180" }, Array.from({ length: d }).map((_, i) => /* @__PURE__ */ React.createElement(
+    "path",
+    {
+      key: i,
+      d: sectorPath(i, d, cx, cy, r),
+      fill: sel.includes(i) ? c.secondary : c.soft,
+      stroke: c.primary,
+      strokeWidth: 2,
+      style: { cursor: done ? "default" : "pointer", transition: "fill 0.18s" },
+      onClick: () => toggle(i)
+    }
+  )), /* @__PURE__ */ React.createElement("circle", { cx, cy, r, fill: "none", stroke: c.primary, strokeWidth: 3 }), sel.length === 0 && !done && /* @__PURE__ */ React.createElement(
+    "text",
+    {
+      x: cx,
+      y: cy + 12,
+      textAnchor: "middle",
+      fontSize: 44,
+      fill: "#C9A84C",
+      fontFamily: "inherit",
+      fontWeight: "800"
+    },
+    "?"
+  )), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 13, color: c.muted } }, "Ozna\u010Deno: ", /* @__PURE__ */ React.createElement("strong", { style: { color: c.primary } }, sel.length), "/", d))), /* @__PURE__ */ React.createElement(Btn, { c, disabled: done || sel.length === 0, onClick: submit }, "\u2713"));
+}
+function JarSubEnv({ question, onAnswer, c }) {
+  const { a, b, result } = question;
+  const rawN = question.resultRaw ? question.resultRaw.n : result.n;
+  const d = a.d;
+  const [sel, setSel] = useState(/* @__PURE__ */ new Set());
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    setSel(/* @__PURE__ */ new Set());
+    setDone(false);
+  }, [question]);
+  const W = 130, SLOT_H = 34, GAP = 3;
+  const totalH = d * (SLOT_H + GAP) + GAP;
+  const slotY = (i) => GAP + (d - 1 - i) * (SLOT_H + GAP);
+  const toggle = (i) => {
+    if (done) return;
+    setSel((p) => {
+      const s = new Set(p);
+      s.has(i) ? s.delete(i) : s.add(i);
+      return s;
+    });
+  };
+  const submit = () => {
+    if (done) return;
+    setDone(true);
+    onAnswer(sel.size === rawN);
+  };
+  const isInA = (i) => i < a.n;
+  const isOdlito = (i) => i >= a.n - b.n && i < a.n;
+  const isSelected = (i) => sel.has(i);
+  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 20, fontWeight: 800 } }, /* @__PURE__ */ React.createElement(Frac, { n: a.n, d: a.d, color: c.primary }), /* @__PURE__ */ React.createElement("span", null, "\u2212"), /* @__PURE__ */ React.createElement(Frac, { n: b.n, d: b.d, color: c.primary }), /* @__PURE__ */ React.createElement("span", null, "="), /* @__PURE__ */ React.createElement("span", { style: { color: c.muted } }, "?")), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 4 } }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: c.muted, marginBottom: 2 } }, "Kolik zbyde?"), /* @__PURE__ */ React.createElement("svg", { width: W, height: totalH, viewBox: `0 0 ${W} ${totalH}` }, /* @__PURE__ */ React.createElement(
+    "rect",
+    {
+      x: 4,
+      y: 4,
+      width: W - 8,
+      height: totalH - 8,
+      rx: 8,
+      fill: "white",
+      stroke: c.primary,
+      strokeWidth: 2
+    }
+  ), Array.from({ length: d }).map((_, i) => {
+    const y = slotY(i), on = isSelected(i);
+    return /* @__PURE__ */ React.createElement(
+      "g",
+      {
+        key: i,
+        onClick: () => toggle(i),
+        style: { cursor: done ? "default" : "pointer" }
+      },
+      /* @__PURE__ */ React.createElement(
+        "rect",
+        {
+          x: 8,
+          y,
+          width: W - 16,
+          height: SLOT_H,
+          rx: 4,
+          fill: on ? c.secondary : c.soft,
+          stroke: on ? c.primary : c.secondary,
+          strokeWidth: on ? 2 : 1,
+          style: { transition: "fill 0.15s" }
+        }
+      ),
+      /* @__PURE__ */ React.createElement(
+        "text",
+        {
+          x: W / 2,
+          y: y + SLOT_H / 2 + 5,
+          textAnchor: "middle",
+          fontSize: 11,
+          fill: on ? DARK : c.muted,
+          fontFamily: "inherit",
+          fontWeight: "600",
+          style: { pointerEvents: "none" }
+        },
+        i + 1
+      )
+    );
+  }))), /* @__PURE__ */ React.createElement(Btn, { c, disabled: done || sel.size === 0, onClick: submit }, "\u2713"));
+}
+const eqFrac = (an, ad, bn, bd) => an * bd === bn * ad;
+const shuffle = (arr) => {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+};
+function poolAddSame() {
+  const pool = [];
+  for (const d of [2, 3, 4, 5, 6, 8, 10])
+    for (let an = 1; an < d; an++)
+      for (let bn = 1; bn < d; bn++) {
+        const rn = an + bn;
+        if (rn <= d * 1.5) {
+          const r = simplify(rn, d);
+          pool.push({ a: { n: an, d }, b: { n: bn, d }, result: r, resultRaw: { n: rn, d }, op: "add" });
+        }
+      }
+  return shuffle(pool);
+}
+function poolAddDiff() {
+  const denoms = [2, 3, 4, 5, 6];
+  const pool = [];
+  for (const d1 of denoms)
+    for (const d2 of denoms)
+      if (d1 !== d2) {
+        const cd = lcm(d1, d2);
+        if (cd <= 12)
+          for (let an = 1; an < d1; an++)
+            for (let bn = 1; bn < d2; bn++) {
+              const rn = an * (cd / d1) + bn * (cd / d2);
+              const r = simplify(rn, cd);
+              pool.push({ a: { n: an, d: d1 }, b: { n: bn, d: d2 }, result: r, resultRaw: { n: rn, d: cd }, op: "add" });
+            }
+      }
+  return shuffle(pool).slice(0, 80);
+}
+function poolSubSame() {
+  const pool = [];
+  for (const d of [2, 3, 4, 5, 6, 8, 10])
+    for (let an = 2; an <= d; an++)
+      for (let bn = 1; bn < an; bn++) {
+        const r = simplify(an - bn, d);
+        pool.push({ a: { n: an, d }, b: { n: bn, d }, result: r, resultRaw: { n: an - bn, d }, op: "sub" });
+      }
+  return shuffle(pool);
+}
+function poolSubDiff() {
+  const denoms = [2, 3, 4, 5, 6];
+  const pool = [];
+  for (const d1 of denoms)
+    for (const d2 of denoms)
+      if (d1 !== d2) {
+        const cd = lcm(d1, d2);
+        if (cd <= 12)
+          for (let an = 1; an <= d1; an++)
+            for (let bn = 1; bn < d2; bn++) {
+              const rn = an * (cd / d1) - bn * (cd / d2);
+              if (rn > 0) {
+                const r = simplify(rn, cd);
+                pool.push({ a: { n: an, d: d1 }, b: { n: bn, d: d2 }, result: r, resultRaw: { n: rn, d: cd }, op: "sub" });
+              }
+            }
+      }
+  return shuffle(pool).slice(0, 80);
+}
+const SEQUENCES = [
+  {
+    id: "A",
+    guideKey: "A",
+    name: "Kdy\u017E jsou d\xEDly stejn\u011B velk\xE9",
+    envs: [
+      {
+        step: 1,
+        name: "Kol\xE1\u010Dov\xE1 skl\xE1danka",
+        desc: "Poskl\xE1dej v\xFDse\u010De a najdi spr\xE1vn\xFD v\xFDsledek.",
+        comp: WallAddSameEnv,
+        genPool: poolAddSame,
+        needsNotepad: false
+      },
+      {
+        step: 2,
+        name: "\u010C\xEDseln\xE1 osa",
+        desc: "Se\u010Dti zlomky \u2013 ud\u011Blej skok na ose.",
+        comp: NumberLineJumpEnv,
+        genPool: () => poolAddSame().map((q) => ({ ...q, op: "add" })),
+        needsNotepad: true
+      },
+      {
+        step: 3,
+        name: "\u010C\xEDsla",
+        desc: "Se\u010Dti zlomky \u2013 jen \u010D\xEDsla, \u017E\xE1dn\xFD obr\xE1zek.",
+        comp: AbstractAddSameEnv,
+        genPool: poolAddSame,
+        needsNotepad: false
+      }
+    ]
+  },
+  {
+    id: "B",
+    guideKey: "B",
+    name: "Kdy\u017E jsou d\xEDly r\u016Fzn\u011B velk\xE9",
+    envs: [
+      {
+        step: 1,
+        name: "Zlomkov\xE1 ze\u010F",
+        desc: "Najdi spole\u010Dn\xE9ho jmenovatele pomoc\xED v\xFDse\u010D\xED.",
+        comp: WallFindDenomEnv,
+        genPool: poolAddDiff,
+        needsNotepad: false
+      },
+      {
+        step: 2,
+        name: "Hodiny",
+        desc: "Se\u010Dti zlomky jako minuty na cifern\xEDku.",
+        comp: ClockAddEnv,
+        genPool: () => poolAddDiff().filter((q) => 12 % q.a.d === 0 && 12 % q.b.d === 0),
+        needsNotepad: true
+      },
+      {
+        step: 3,
+        name: "Recept",
+        desc: "Se\u010Dti p\u0159\xEDsady v receptu.",
+        comp: RecipeAddEnv,
+        genPool: poolAddDiff,
+        needsNotepad: false
+      }
+    ]
+  },
+  {
+    id: "C",
+    guideKey: "C",
+    name: "Kdy\u017E odeb\xEDr\xE1me \u010D\xE1st",
+    envs: [
+      {
+        step: 1,
+        name: "Kruh",
+        desc: "Odeber d\xEDly z kruhu \u2013 kolik zbyde?",
+        comp: CircleSubEnv,
+        genPool: poolSubSame,
+        needsNotepad: false
+      },
+      {
+        step: 2,
+        name: "Sklenice",
+        desc: "Nastav hladinu po odlit\xED.",
+        comp: JarSubEnv,
+        genPool: poolSubSame,
+        needsNotepad: true
+      },
+      {
+        step: 3,
+        name: "\u010C\xEDseln\xE1 osa",
+        desc: "Ode\u010Dti zlomky \u2013 skok doleva na ose.",
+        comp: (props) => /* @__PURE__ */ React.createElement(NumberLineJumpEnv, { ...props }),
+        genPool: () => poolSubSame().map((q) => ({ ...q, op: "sub" })),
+        needsNotepad: false
+      }
+    ]
+  }
+];
+function ProgressDots({ total, c }) {
+  return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 4, flexWrap: "wrap", justifyContent: "center" } }, Array.from({ length: 8 }).map((_, i) => /* @__PURE__ */ React.createElement("div", { key: i, style: {
+    width: 20,
+    height: 20,
+    borderRadius: "50%",
+    background: i < total ? c.secondary : c.soft,
+    border: `2px solid ${i < total ? c.primary : c.secondary}`,
+    transition: "background 0.3s"
+  } })));
+}
+function GuideBubble({ guide, message, c, bubbleRef, children }) {
+  return /* @__PURE__ */ React.createElement("div", { ref: bubbleRef, style: { display: "flex", alignItems: "flex-end", gap: 10, marginBottom: 10 } }, /* @__PURE__ */ React.createElement("div", { style: {
+    width: 44,
+    height: 44,
+    borderRadius: "50%",
+    flexShrink: 0,
+    background: c.soft,
+    border: `2px solid ${c.secondary}`,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    fontSize: 24
+  } }, guide.emoji), /* @__PURE__ */ React.createElement("div", { style: {
+    flex: 1,
+    background: message ? "white" : c.bg,
+    border: `1.5px solid ${message ? c.secondary : c.soft}`,
+    borderRadius: "18px 18px 18px 4px",
+    padding: "12px 16px",
+    fontSize: 14,
+    color: message ? DARK : c.muted,
+    lineHeight: 1.6,
+    minHeight: 52,
+    animation: message ? "fadeIn 0.25s ease" : "none",
+    transition: "background 0.2s, border 0.2s"
+  } }, message ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: { fontStyle: "italic", color: c.muted, fontSize: 12, marginBottom: 4 } }, guide.name, ":"), /* @__PURE__ */ React.createElement("div", null, "\u201E", message, '"'), children) : /* @__PURE__ */ React.createElement("span", { style: { fontSize: 13 } }, guide.name, " p\u0159em\xFD\u0161l\xED\u2026")));
+}
+function ZlomkyGame3() {
+  const [completedSteps, setCompletedSteps] = useState({ A: 0, B: 0, C: 0 });
+  const [phase, setPhase] = useState("menu");
+  const [activeSeq, setActiveSeq] = useState(null);
+  const [activeEnv, setActiveEnv] = useState(null);
+  const [question, setQuestion] = useState(null);
+  const [pool, setPool] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [feedback, setFeedback] = useState(null);
+  const [waitMsg, setWaitMsg] = useState(null);
+  const [retryKey, setRetryKey] = useState(0);
+  const bubbleRef = useRef(null);
+  useEffect(() => {
+    if (feedback && bubbleRef.current) {
+      bubbleRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [feedback]);
+  const seq = activeSeq !== null ? SEQUENCES[activeSeq] : null;
+  const env = seq && activeEnv !== null ? seq.envs[activeEnv] : null;
+  const guide = seq ? GUIDES[seq.guideKey] : null;
+  const c = SEQ_PALETTES[activeSeq ?? 0];
+  const openSeq = (sIdx, eIdx) => {
+    setActiveSeq(sIdx);
+    setActiveEnv(eIdx);
+    setPhase("seqIntro");
+  };
+  const startEnv = () => {
+    const e = SEQUENCES[activeSeq].envs[activeEnv];
+    const fullPool = e.genPool();
+    shuffle(fullPool);
+    const offset = Math.floor(Math.random() * Math.max(1, fullPool.length - 8));
+    const q = fullPool.slice(offset, offset + 8);
+    setPool(q.slice(1));
+    setQuestion(q[0]);
+    setTotal(0);
+    setFeedback(null);
+    setRetryKey(0);
+    setPhase("playing");
+  };
+  const nextQ = useCallback((rem) => {
+    if (!rem.length) return;
+    setQuestion(rem[0]);
+    setPool(rem.slice(1));
+    setFeedback(null);
+  }, []);
+  const handleAnswer = (correct) => {
+    const nt = total + 1;
+    setTotal(nt);
+    const g = guide;
+    if (correct) {
+      const msgs = g.correct;
+      const msg = fmtGuide(msgs[Math.floor(Math.random() * msgs.length)], question);
+      setFeedback({ ok: true, msg });
+      const delay = readingTime(msg);
+      if (nt >= 8) {
+        setTimeout(() => {
+          const s = SEQUENCES[activeSeq];
+          const newCompleted = Math.max(completedSteps[s.id], activeEnv + 1);
+          setCompletedSteps((prev) => ({ ...prev, [s.id]: newCompleted }));
+          if (activeEnv === 2) {
+            setWaitMsg(g.seqDone);
+            setPhase("seqDone");
+          } else {
+            setWaitMsg(null);
+            setPhase("envDone");
+          }
+        }, delay);
+      } else {
+        setPool((current) => {
+          setTimeout(() => nextQ(current), delay);
+          return current;
+        });
+      }
+    } else {
+      const msgs = g.reflect;
+      const msg = fmtGuide(msgs[Math.floor(Math.random() * msgs.length)], question);
+      setFeedback({ ok: false, msg, retry: true });
+    }
+  };
+  const retryQuestion = () => {
+    setFeedback(null);
+    setTotal((t) => t - 1);
+    setRetryKey((k) => k + 1);
+  };
+  const goNextEnv = () => {
+    setActiveEnv(activeEnv + 1);
+    setPhase("seqIntro");
+  };
+  const Comp = env?.comp;
+  return /* @__PURE__ */ React.createElement("div", { style: {
+    minHeight: "100vh",
+    background: "#F0FDF8",
+    fontFamily: "'Baloo 2','Segoe UI',sans-serif",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    padding: "20px 16px"
+  } }, /* @__PURE__ */ React.createElement("style", null, `
+        @import url('https://fonts.googleapis.com/css2?family=Baloo+2:wght@400;500;600;700;800&display=swap');
+        * { box-sizing:border-box; }
+        button { transition:transform 0.1s; }
+        button:active:not(:disabled) { transform:scale(0.96); }
+        @keyframes fadeIn { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:none} }
+        @keyframes bounce { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-6px)} }
+      `), /* @__PURE__ */ React.createElement("div", { style: { textAlign: "center", marginBottom: 20 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 42, marginBottom: 2, animation: "bounce 2s infinite" } }, "\u{1F98A}"), /* @__PURE__ */ React.createElement("h1", { style: { fontSize: 30, fontWeight: 800, color: DARK, margin: 0, letterSpacing: 0.5 } }, "Zlomkov\xE1 zoo 3"), /* @__PURE__ */ React.createElement("p", { style: { color: "#6B7280", fontSize: 13, margin: "3px 0 0" } }, "S\u010D\xEDt\xE1n\xED a od\u010D\xEDt\xE1n\xED zlomk\u016F. Pr\u016Fvodce je s tebou. \u{1F33F}")), phase === "menu" && /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 500, width: "100%" } }, SEQUENCES.map((s, sIdx) => {
+    const sp = SEQ_PALETTES[sIdx];
+    const g = GUIDES[s.guideKey];
+    const done = completedSteps[s.id];
+    return /* @__PURE__ */ React.createElement("div", { key: s.id, style: {
+      marginBottom: 20,
+      background: "white",
+      borderRadius: 18,
+      border: `1.5px solid ${sp.soft}`,
+      overflow: "hidden",
+      boxShadow: "0 2px 10px rgba(0,0,0,0.06)"
+    } }, /* @__PURE__ */ React.createElement("div", { style: {
+      padding: "14px 16px",
+      background: sp.bg,
+      borderBottom: `1.5px solid ${sp.soft}`,
+      display: "flex",
+      alignItems: "center",
+      gap: 10
+    } }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: 28 } }, g.emoji), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 800, color: DARK, fontSize: 15 } }, s.name), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: sp.muted } }, g.seqDesc))), /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 12px", display: "flex", flexDirection: "column", gap: 8 } }, s.envs.map((e, eIdx) => {
+      const completed = eIdx < done;
+      const suggested = eIdx > 0 && done < eIdx;
+      return /* @__PURE__ */ React.createElement("button", { key: eIdx, onClick: () => openSeq(sIdx, eIdx), style: {
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        padding: "12px 14px",
+        borderRadius: 12,
+        textAlign: "left",
+        background: completed ? "#F0FDF4" : sp.bg,
+        border: `1.5px solid ${completed ? CORRECT_COLOR : sp.secondary}`,
+        cursor: "pointer",
+        fontFamily: "inherit",
+        width: "100%",
+        transition: "all 0.15s"
+      } }, /* @__PURE__ */ React.createElement("div", { style: {
+        width: 32,
+        height: 32,
+        borderRadius: "50%",
+        flexShrink: 0,
+        background: completed ? CORRECT_COLOR : sp.primary,
+        color: "white",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontWeight: 800,
+        fontSize: 15
+      } }, completed ? "\u2713" : eIdx + 1), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 700, color: DARK, fontSize: 14 } }, e.name), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: sp.muted } }, e.desc), suggested && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: sp.muted, marginTop: 2, fontStyle: "italic" } }, "Doporu\u010Dujeme za\u010D\xEDt od prost\u0159ed\xED ", eIdx)));
+    })));
+  })), phase === "seqIntro" && guide && env && /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 420, width: "100%", textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 44, marginBottom: 8 } }, guide.emoji), /* @__PURE__ */ React.createElement("h2", { style: { fontSize: 22, fontWeight: 800, color: DARK, marginBottom: 4 } }, seq.name, " \u2013 prost\u0159ed\xED ", activeEnv + 1), /* @__PURE__ */ React.createElement("p", { style: { color: "#6B7280", fontSize: 14, marginBottom: 20 } }, env.name), /* @__PURE__ */ React.createElement("div", { style: {
+    display: "flex",
+    alignItems: "flex-end",
+    gap: 10,
+    marginBottom: 20,
+    textAlign: "left"
+  } }, /* @__PURE__ */ React.createElement("div", { style: {
+    width: 44,
+    height: 44,
+    borderRadius: "50%",
+    flexShrink: 0,
+    background: c.soft,
+    border: `2px solid ${c.secondary}`,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    fontSize: 24
+  } }, guide.emoji), /* @__PURE__ */ React.createElement("div", { style: {
+    flex: 1,
+    background: "white",
+    border: `1.5px solid ${c.secondary}`,
+    borderRadius: "18px 18px 18px 4px",
+    padding: "12px 16px",
+    fontSize: 14,
+    color: DARK,
+    lineHeight: 1.6
+  } }, /* @__PURE__ */ React.createElement("div", { style: { fontStyle: "italic", color: c.muted, fontSize: 12, marginBottom: 4 } }, guide.name, ":"), /* @__PURE__ */ React.createElement("div", null, activeEnv > 0 && completedSteps[seq.id] < activeEnv ? `\u201EToto prost\u0159ed\xED navazuje na prost\u0159ed\xED ${activeEnv}. Pokud jsi ho je\u0161t\u011B nezkou\u0161el/a, m\u016F\u017Ee se hodit za\u010D\xEDt tam."` : `\u201E${env.needsNotepad ? guide.notepad : guide.seqDesc}"`))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 12, justifyContent: "center" } }, env.needsNotepad ? /* @__PURE__ */ React.createElement(Btn, { c, onClick: startEnv }, "M\xE1m se\u0161it, jdu po\u010D\xEDtat \u{1F4D3}") : /* @__PURE__ */ React.createElement(Btn, { c, onClick: startEnv }, "Za\u010D\xEDt \u2192"), /* @__PURE__ */ React.createElement(Btn, { c, outline: true, onClick: () => setPhase("menu") }, "\u2190 Menu"))), phase === "playing" && question && Comp && guide && /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 500, width: "100%" } }, /* @__PURE__ */ React.createElement("div", { style: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 14,
+    padding: "10px 16px",
+    background: c.bg,
+    borderRadius: 14,
+    border: `1.5px solid ${c.soft}`,
+    boxShadow: "0 2px 8px rgba(0,0,0,0.06)"
+  } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: c.muted } }, seq.id, activeEnv + 1), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: c.primary, fontWeight: 800 } }, env.name), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: c.muted } }, "\u{1F33F}")), /* @__PURE__ */ React.createElement(ProgressDots, { total, c }), /* @__PURE__ */ React.createElement("div", { style: { height: 6, background: c.soft, borderRadius: 4, margin: "10px 0 16px", overflow: "hidden" } }, /* @__PURE__ */ React.createElement("div", { style: {
+    height: "100%",
+    width: `${total / 8 * 100}%`,
+    background: c.primary,
+    borderRadius: 4,
+    transition: "width 0.4s"
+  } })), /* @__PURE__ */ React.createElement(GuideBubble, { guide, message: feedback?.msg, c, bubbleRef }, feedback?.retry && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("button", { onClick: retryQuestion, style: {
+    background: "white",
+    color: c.primary,
+    border: `2px solid ${c.primary}`,
+    borderRadius: 30,
+    padding: "8px 22px",
+    fontSize: 14,
+    minHeight: 44,
+    fontWeight: 700,
+    fontFamily: "inherit",
+    cursor: "pointer"
+  } }, "Zkusit znovu \u21A9"))), /* @__PURE__ */ React.createElement("div", { style: {
+    background: "white",
+    borderRadius: 20,
+    padding: "24px 20px",
+    boxShadow: `0 4px 20px ${c.soft}`,
+    border: `1.5px solid ${c.soft}`
+  } }, /* @__PURE__ */ React.createElement(Comp, { key: retryKey, question, onAnswer: handleAnswer, c })), /* @__PURE__ */ React.createElement("button", { onClick: () => setPhase("menu"), style: {
+    marginTop: 14,
+    background: "transparent",
+    border: "1.5px solid #E2EBF0",
+    borderRadius: 20,
+    color: "#9CA3AF",
+    fontSize: 13,
+    cursor: "pointer",
+    fontFamily: "inherit",
+    minHeight: 44,
+    padding: "0 16px",
+    display: "block",
+    width: "100%",
+    maxWidth: 180,
+    margin: "14px auto 0"
+  } }, "\u2190 Zp\u011Bt do menu")), phase === "envDone" && guide && /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 420, width: "100%", textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 52, marginBottom: 12 } }, guide.emoji), /* @__PURE__ */ React.createElement("h2", { style: { fontSize: 24, fontWeight: 800, color: DARK, marginBottom: 8 } }, "Prost\u0159ed\xED ", activeEnv + 1, " dokon\u010Deno."), /* @__PURE__ */ React.createElement("div", { style: {
+    display: "flex",
+    alignItems: "flex-end",
+    gap: 10,
+    marginBottom: 24,
+    textAlign: "left"
+  } }, /* @__PURE__ */ React.createElement("div", { style: {
+    width: 44,
+    height: 44,
+    borderRadius: "50%",
+    flexShrink: 0,
+    background: c.soft,
+    border: `2px solid ${c.secondary}`,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    fontSize: 24
+  } }, guide.emoji), /* @__PURE__ */ React.createElement("div", { style: {
+    flex: 1,
+    background: "white",
+    border: `1.5px solid ${c.secondary}`,
+    borderRadius: "18px 18px 18px 4px",
+    padding: "12px 16px",
+    fontSize: 14,
+    color: DARK,
+    lineHeight: 1.6
+  } }, /* @__PURE__ */ React.createElement("div", { style: { fontStyle: "italic", color: c.muted, fontSize: 12, marginBottom: 4 } }, guide.name, ":"), /* @__PURE__ */ React.createElement("div", null, "\u201ECo z tohoto prost\u0159ed\xED si odn\xE1\u0161\xED\u0161? Chyst\xE1\u0161 se na prost\u0159ed\xED ", activeEnv + 2, '?"'))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 12, justifyContent: "center" } }, /* @__PURE__ */ React.createElement(Btn, { c, onClick: goNextEnv }, "Jdu na prost\u0159ed\xED ", activeEnv + 2, " \u2192"), /* @__PURE__ */ React.createElement(Btn, { c, outline: true, onClick: () => setPhase("menu") }, "Te\u010F ne, do menu"))), phase === "seqDone" && guide && /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 420, width: "100%", textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 52, marginBottom: 12 } }, guide.emoji), /* @__PURE__ */ React.createElement("h2", { style: { fontSize: 24, fontWeight: 800, color: DARK, marginBottom: 4 } }, "Sekvence dokon\u010Dena."), /* @__PURE__ */ React.createElement("p", { style: { color: "#6B7280", fontSize: 14, marginBottom: 20 } }, seq.name), /* @__PURE__ */ React.createElement("div", { style: {
+    display: "flex",
+    alignItems: "flex-end",
+    gap: 10,
+    marginBottom: 24,
+    textAlign: "left"
+  } }, /* @__PURE__ */ React.createElement("div", { style: {
+    width: 44,
+    height: 44,
+    borderRadius: "50%",
+    flexShrink: 0,
+    background: c.soft,
+    border: `2px solid ${c.secondary}`,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    fontSize: 24
+  } }, guide.emoji), /* @__PURE__ */ React.createElement("div", { style: {
+    flex: 1,
+    background: "white",
+    border: `1.5px solid ${c.secondary}`,
+    borderRadius: "18px 18px 18px 4px",
+    padding: "12px 16px",
+    fontSize: 14,
+    color: DARK,
+    lineHeight: 1.6
+  } }, /* @__PURE__ */ React.createElement("div", { style: { fontStyle: "italic", color: c.muted, fontSize: 12, marginBottom: 4 } }, guide.name, ":"), /* @__PURE__ */ React.createElement("div", null, "\u201E", guide.seqDone, '"'))), /* @__PURE__ */ React.createElement(Btn, { c, onClick: () => setPhase("menu") }, "\u2190 Zp\u011Bt do menu")));
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(ZlomkyGame3));
+document.getElementById('loading').style.display = 'none';
+  </script>
+</body>
+</html>
