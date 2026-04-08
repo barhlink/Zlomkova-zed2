@@ -37,6 +37,7 @@
 const { useState, useEffect, useCallback, useRef, useMemo } = React;
 const DARK = "#0E1F2B";
 const CORRECT_COLOR = "#22C55E";
+const GOLD = "#C9A84C";
 const SEQ_PALETTES = [
   { primary: "#FF5733", secondary: "#FF8C66", soft: "#FFD6CB", bg: "#FFF4F1", muted: "#CC3A1A" },
   // A – korálová
@@ -1080,6 +1081,217 @@ function poolSubDiff() {
       }
   return shuffle(pool).slice(0, 80);
 }
+const DIARY_TASKS_MAP = {
+  "A-0": {
+    animal: "Činčila", emoji: "🐹", graphType: "pie", n: 2, d: 3,
+    label: "Jaká část dne činčila spí?",
+    fact: "Činčila spí 2/3 dne – plných 16 hodin! Přes den chrápe a v noci vyráží hledat jídlo. Jemná kožíšková péče jí zabere zbytek.",
+    wrong: [{ n: 1, d: 3 }, { n: 1, d: 2 }]
+  },
+  "A-1": {
+    animal: "Kůň", emoji: "🐴", graphType: "bar",
+    bars: [{ label: "Stání", n: 3 }, { label: "Ležení", n: 1 }], total: 4, n: 3, d: 4,
+    label: "Jaká část dne kůň stojí?",
+    fact: "Kůň stojí 3/4 celého dne – i ve spánku! Má speciální klouby, které ho udrží ve stoje bez námahy. Ležení mu zabere jen 6 hodin.",
+    wrong: [{ n: 1, d: 4 }, { n: 1, d: 2 }]
+  },
+  "A-2": {
+    animal: "Ptakopysk", emoji: "🦆", graphType: "pie", n: 1, d: 3,
+    label: "Jaká část dne loví ptakopysk pod vodou?",
+    fact: "Ptakopysk tráví lovením 1/3 dne pod vodou. Přitom má zavřené oči i uši – naviguje se elektrickými signály kořisti pomocí zobáku!",
+    wrong: [{ n: 2, d: 3 }, { n: 1, d: 2 }]
+  },
+  "B-0": {
+    animal: "Tygr", emoji: "🐯", graphType: "bar",
+    bars: [{ label: "Odpočinek", n: 5 }, { label: "Lov", n: 1 }], total: 6, n: 5, d: 6,
+    label: "Jaká část dne tygr odpočívá?",
+    fact: "Tygr odpočívá 5/6 dne – plných 20 hodin! Na lov zbývají 4 hodiny. Proto musí každý hon přijít vyjít – tygr si nemůže dovolit plýtvat energií.",
+    wrong: [{ n: 1, d: 6 }, { n: 2, d: 3 }]
+  },
+  "B-1": {
+    animal: "Gepard", emoji: "🐆", graphType: "pie", n: 1, d: 12,
+    label: "Jaká část minuty trvá gepardův sprint?",
+    fact: "Gepard zaútočí za 5 sekund – to je pouhá 1/12 minuty! Po takovém výkonu musí 30 minut odpočívat, jinak by přehřál mozek.",
+    wrong: [{ n: 1, d: 6 }, { n: 1, d: 4 }]
+  },
+  "B-2": {
+    animal: "Fugu", emoji: "🐡", graphType: "bar",
+    bars: [{ label: "Játra & kůže", n: 3 }, { label: "Zbytek těla", n: 1 }], total: 4, n: 3, d: 4,
+    label: "Jaká část jedu fugu je v játrech a kůži?",
+    fact: "Fugu ukrývá 3/4 svého jedu v játrech a kůži. Japonští kuchaři ji umí bezpečně připravit – ale potřebují k tomu speciální licenci od státu!",
+    wrong: [{ n: 1, d: 4 }, { n: 1, d: 2 }]
+  },
+  "B-3": {
+    animal: "Kakadu", emoji: "🦜", graphType: "pie", n: 1, d: 4,
+    label: "Jaká část života tráví kakadu u rodičů?",
+    fact: "Kakadu žije až 80 let a prvních 20 let tráví u rodičů – to je 1/4 celého života. Je to jeden z nejdéle žijících ptáků na světě!",
+    wrong: [{ n: 1, d: 2 }, { n: 3, d: 4 }]
+  },
+  "C-0": {
+    animal: "Tygr", emoji: "🐯", graphType: "pie", n: 1, d: 3,
+    label: "Jaká část honů je pro tygra úspěšná?",
+    fact: "Tygr uspěje jen v 1/3 svých honů – zbylé 2/3 skončí bez kořisti. Proto si tak pečlivě vybírá, kdy zaútočit. Trpělivost je jeho největší zbraň.",
+    wrong: [{ n: 2, d: 3 }, { n: 1, d: 2 }]
+  },
+  "C-1": {
+    animal: "Gepard", emoji: "🐆", graphType: "pie", n: 1, d: 2,
+    label: "Jaká část hodiny odpočívá gepard po každém sprintu?",
+    fact: "Po každém sprintu odpočívá gepard 1/2 hodiny – celých 30 minut! Bez toho by přehřál mozek a klesla by mu vidina. Rychlost má svou cenu.",
+    wrong: [{ n: 1, d: 4 }, { n: 1, d: 3 }]
+  },
+  "C-2": {
+    animal: "Kakadu", emoji: "🦜", graphType: "pie", n: 1, d: 5,
+    label: "Jakou část slyšených slov kakadu napodobí?",
+    fact: "Kakadu napodobí přibližně 1/5 slov, která slyší. Dokáže se naučit stovky výrazů – ale vybírá si ta nejzajímavější, nejčastěji opakovaná!",
+    wrong: [{ n: 2, d: 5 }, { n: 1, d: 4 }]
+  },
+};
+
+function DiaryTaskScreen({ seqId, envIdx, c, palette, onComplete }) {
+  const key = `${seqId}-${envIdx}`;
+  const task = DIARY_TASKS_MAP[key];
+  const [sel, setSel] = useState(null);
+  const [answered, setAnswered] = useState(false);
+  const [correct, setCorrect] = useState(false);
+  useEffect(() => { setSel(null); setAnswered(false); setCorrect(false); }, [key]);
+
+  if (!task) { setTimeout(() => onComplete(null), 0); return null; }
+
+  const options = useMemo(() => {
+    return shuffle([
+      { n: task.n, d: task.d, ok: true },
+      ...task.wrong.map(o => ({ ...o, ok: false }))
+    ]);
+  }, [key]);
+
+  const submit = () => {
+    if (answered || sel === null) return;
+    const ok = options[sel].ok;
+    setAnswered(true);
+    setCorrect(ok);
+  };
+
+  const sp = (i, total, cx, cy, r) => {
+    const sa = 360 / total;
+    const s = (i * sa - 90) * Math.PI / 180, e = ((i + 1) * sa - 90) * Math.PI / 180;
+    const x1 = cx + r * Math.cos(s), y1 = cy + r * Math.sin(s);
+    const x2 = cx + r * Math.cos(e), y2 = cy + r * Math.sin(e);
+    return `M${cx},${cy} L${x1},${y1} A${r},${r} 0 ${sa > 180 ? 1 : 0} 1 ${x2},${y2} Z`;
+  };
+
+  const MiniPie = () => {
+    const size = 130, cx = size/2, cy = size/2, r = size/2 - 6;
+    return React.createElement("svg", { width: size, height: size, viewBox: `0 0 ${size} ${size}` },
+      Array.from({ length: task.d }).map((_, i) =>
+        React.createElement("path", { key: i, d: sp(i, task.d, cx, cy, r),
+          fill: i < task.n ? c.secondary : c.soft, stroke: "white", strokeWidth: 2 })
+      ),
+      React.createElement("circle", { cx, cy, r, fill: "none", stroke: c.primary, strokeWidth: 2.5 })
+    );
+  };
+
+  const MiniBar = () => {
+    const BW = 52, MAXH = 100, GAP = 14;
+    const W = task.bars.length * (BW + GAP) + 16;
+    return React.createElement("svg", { width: W, height: MAXH + 42, viewBox: `0 0 ${W} ${MAXH + 42}` },
+      task.bars.map((bar, i) => {
+        const h = bar.n / task.total * MAXH;
+        const x = 8 + i * (BW + GAP);
+        const y = MAXH - h;
+        return React.createElement("g", { key: i },
+          React.createElement("rect", { x, y, width: BW, height: h, rx: 5,
+            fill: i === 0 ? c.secondary : c.soft,
+            stroke: i === 0 ? c.primary : c.secondary, strokeWidth: 1.5 }),
+          React.createElement("text", { x: x + BW/2, y: y - 5, textAnchor: "middle",
+            fontSize: 12, fill: i === 0 ? c.primary : c.muted, fontWeight: 700, fontFamily: "inherit" }, bar.n),
+          React.createElement("text", { x: x + BW/2, y: MAXH + 18, textAnchor: "middle",
+            fontSize: 9, fill: i === 0 ? DARK : c.muted, fontFamily: "inherit" }, bar.label)
+        );
+      }),
+      React.createElement("line", { x1: 4, y1: MAXH, x2: W - 4, y2: MAXH, stroke: "#CBD5E1", strokeWidth: 1.5 })
+    );
+  };
+
+  return React.createElement("div", { style: { maxWidth: 440, width: "100%", textAlign: "center" } },
+    React.createElement("div", { style: { fontSize: 40, marginBottom: 4 } }, "📓"),
+    React.createElement("h2", { style: { fontSize: 18, fontWeight: 800, color: DARK, marginBottom: 2 } }, "Badatelský deník"),
+    React.createElement("p", { style: { fontSize: 13, color: "#6B7280", marginBottom: 14 } },
+      task.animal, " ", task.emoji, " – prozkoumej graf a odpověz"
+    ),
+    React.createElement("div", { style: {
+      background: "white", borderRadius: 18, padding: "18px 20px",
+      border: `1.5px solid ${c.soft}`, marginBottom: 14,
+      display: "flex", flexDirection: "column", alignItems: "center", gap: 14
+    } },
+      React.createElement("p", { style: { fontSize: 13, color: DARK, fontWeight: 600, margin: 0 } }, task.label),
+      task.graphType === "pie" ? React.createElement(MiniPie) : React.createElement(MiniBar),
+      React.createElement("div", { style: { display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" } },
+        options.map((opt, i) =>
+          React.createElement("button", { key: i, onClick: () => !answered && setSel(i), style: {
+            background: sel === i ? c.bg : "white",
+            border: `2px solid ${answered
+              ? (opt.ok ? CORRECT_COLOR : sel === i ? "#EF4444" : c.soft)
+              : sel === i ? c.primary : c.soft}`,
+            borderRadius: 12, padding: "8px 18px", minHeight: 44,
+            fontSize: 18, fontWeight: 800, color: DARK,
+            cursor: answered ? "default" : "pointer", fontFamily: "inherit",
+            transition: "all 0.15s"
+          } }, `${opt.n}/${opt.d}`)
+        )
+      ),
+      !answered && React.createElement(Btn, { c, disabled: sel === null, onClick: submit }, "✓")
+    ),
+    answered && React.createElement("div", { style: {
+      background: c.bg, borderRadius: 16, padding: "16px 20px",
+      border: `1.5px solid ${c.secondary}`, marginBottom: 14,
+      animation: "fadeIn 0.35s ease", textAlign: "left"
+    } },
+      React.createElement("div", { style: { fontSize: 28, marginBottom: 8 } }, task.emoji),
+      React.createElement("p", { style: { fontSize: 13, color: DARK, lineHeight: 1.7, margin: 0 } }, task.fact)
+    ),
+    answered && React.createElement(Btn, { c, onClick: () => onComplete({ animal: task.animal, emoji: task.emoji, fact: task.fact, color: c.secondary }) },
+      "Zapsat do deníku 📓"
+    )
+  );
+}
+
+function DiaryView({ entries, onBack }) {
+  return React.createElement("div", { style: { maxWidth: 500, width: "100%" } },
+    React.createElement("div", { style: { textAlign: "center", marginBottom: 20 } },
+      React.createElement("div", { style: { fontSize: 48, marginBottom: 4 } }, "📓"),
+      React.createElement("h2", { style: { fontSize: 24, fontWeight: 800, color: DARK, margin: 0 } }, "Badatelský deník"),
+      React.createElement("p", { style: { color: "#6B7280", fontSize: 13, margin: "4px 0 0" } },
+        entries.length > 0 ? `${entries.length} záznamů` : "Zatím prázdný"
+      )
+    ),
+    entries.length === 0
+      ? React.createElement("div", { style: {
+          background: "white", borderRadius: 18, padding: 28, textAlign: "center",
+          border: "1.5px solid #E5E7EB", color: "#9CA3AF", fontSize: 14, lineHeight: 1.6
+        } }, "Dokončete lekci a prozkoumejte zvíře,\nabyste získali první záznam! 🌿")
+      : entries.map((e, i) =>
+          React.createElement("div", { key: i, style: {
+            background: "white", borderRadius: 16, padding: "16px 18px", marginBottom: 12,
+            border: `2px solid ${e.color}`, boxShadow: "0 2px 10px rgba(0,0,0,0.05)",
+            animation: "fadeIn 0.3s ease"
+          } },
+            React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, marginBottom: 8 } },
+              React.createElement("span", { style: { fontSize: 28 } }, e.emoji),
+              React.createElement("span", { style: { fontWeight: 800, color: DARK, fontSize: 15 } }, e.animal)
+            ),
+            React.createElement("p", { style: { fontSize: 13, color: "#374151", lineHeight: 1.7, margin: 0 } }, e.fact)
+          )
+        ),
+    React.createElement("div", { style: { display: "flex", justifyContent: "center", marginTop: 16 } },
+      React.createElement("button", { onClick: onBack, style: {
+        background: "transparent", border: "1.5px solid #E2EBF0",
+        borderRadius: 20, color: "#9CA3AF", fontSize: 13,
+        cursor: "pointer", fontFamily: "inherit", minHeight: 44, padding: "0 24px"
+      } }, "← Zpět do menu")
+    )
+  );
+}
+
 const SEQUENCES = [
   {
     id: "A",
@@ -1138,7 +1350,7 @@ const SEQUENCES = [
         name: "Hodiny",
         desc: "Se\u010Dti zlomky jako minuty na cifern\xEDku.",
         comp: ClockAddEnv,
-        genPool: () => poolAddDiff().filter((q) => 12 % q.a.d === 0 && 12 % q.b.d === 0),
+        genPool: () => poolAddDiff().filter((q) => 12 % q.a.d === 0 && 12 % q.b.d === 0 && q.a.n * (12 / q.a.d) + q.b.n * (12 / q.b.d) <= 12),
         needsNotepad: true
       },
       {
@@ -1220,15 +1432,14 @@ function GuideBubble({ guide, message, c, bubbleRef, children }) {
   } }, message ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: { fontStyle: "italic", color: c.muted, fontSize: 12, marginBottom: 4 } }, guide.name, ":"), /* @__PURE__ */ React.createElement("div", null, "\u201E", message, '"'), children) : /* @__PURE__ */ React.createElement("span", { style: { fontSize: 13 } }, guide.name, " p\u0159em\xFD\u0161l\xED\u2026")));
 }
 function ZlomkyGame3() {
-  const [completedSteps, setCompletedSteps] = useState({ A: 0, B: 0, C: 0 });
   const [phase, setPhase] = useState("menu");
+  const [diary, setDiary] = useState([]);
   const [activeSeq, setActiveSeq] = useState(null);
   const [activeEnv, setActiveEnv] = useState(null);
   const [question, setQuestion] = useState(null);
   const [pool, setPool] = useState([]);
   const [total, setTotal] = useState(0);
   const [feedback, setFeedback] = useState(null);
-  const [waitMsg, setWaitMsg] = useState(null);
   const [retryKey, setRetryKey] = useState(0);
   const bubbleRef = useRef(null);
   useEffect(() => {
@@ -1275,16 +1486,7 @@ function ZlomkyGame3() {
       const delay = readingTime(msg);
       if (nt >= 8) {
         setTimeout(() => {
-          const s = SEQUENCES[activeSeq];
-          const newCompleted = Math.max(completedSteps[s.id], activeEnv + 1);
-          setCompletedSteps((prev) => ({ ...prev, [s.id]: newCompleted }));
-          if (activeEnv === SEQUENCES[activeSeq].envs.length - 1) {
-            setWaitMsg(g.seqDone);
-            setPhase("seqDone");
-          } else {
-            setWaitMsg(null);
-            setPhase("envDone");
-          }
+          setPhase("diaryTask");
         }, delay);
       } else {
         setPool((current) => {
@@ -1323,10 +1525,18 @@ function ZlomkyGame3() {
         button:active:not(:disabled) { transform:scale(0.96); }
         @keyframes fadeIn { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:none} }
         @keyframes bounce { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-6px)} }
-      `), /* @__PURE__ */ React.createElement("div", { style: { textAlign: "center", marginBottom: 20 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 42, marginBottom: 2, animation: "bounce 2s infinite" } }, "\u{1F98A}"), /* @__PURE__ */ React.createElement("h1", { style: { fontSize: 30, fontWeight: 800, color: DARK, margin: 0, letterSpacing: 0.5 } }, "Zlomkov\xE1 zoo 3"), /* @__PURE__ */ React.createElement("p", { style: { color: "#6B7280", fontSize: 13, margin: "3px 0 0" } }, "S\u010D\xEDt\xE1n\xED a od\u010D\xEDt\xE1n\xED zlomk\u016F. Pr\u016Fvodce je s tebou. \u{1F33F}")), phase === "menu" && /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 500, width: "100%" } }, SEQUENCES.map((s, sIdx) => {
+      `), /* @__PURE__ */ React.createElement("div", { style: { textAlign: "center", marginBottom: 20 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 42, marginBottom: 2, animation: "bounce 2s infinite" } }, "\u{1F98A}"), /* @__PURE__ */ React.createElement("h1", { style: { fontSize: 30, fontWeight: 800, color: DARK, margin: 0, letterSpacing: 0.5 } }, "Zlomkov\xE1 zoo 3"), /* @__PURE__ */ React.createElement("p", { style: { color: "#6B7280", fontSize: 13, margin: "3px 0 0" } }, "S\u010D\xEDt\xE1n\xED a od\u010D\xEDt\xE1n\xED zlomk\u016F. Pr\u016Fvodce je s tebou. \u{1F33F}")), phase === "diary" && React.createElement(DiaryView, { entries: diary, onBack: () => setPhase("menu") }), phase === "diaryTask" && seq && React.createElement(DiaryTaskScreen, { seqId: seq.id, envIdx: activeEnv, c, onComplete: (entry) => { if (entry) setDiary(prev => [...prev, entry]); setPhase(activeEnv === SEQUENCES[activeSeq].envs.length - 1 ? "seqDone" : "envDone"); } }), phase === "menu" && React.createElement("div", { style: { maxWidth: 500, width: "100%", display: "flex", justifyContent: "flex-end", marginBottom: 8 } },
+      React.createElement("button", { onClick: () => setPhase("diary"), style: {
+        background: "white", border: "1.5px solid #E5E7EB", borderRadius: 20,
+        padding: "7px 16px", fontSize: 13, color: "#6B7280", fontFamily: "inherit",
+        cursor: "pointer", display: "flex", alignItems: "center", gap: 6, fontWeight: 600
+      } }, "📓 Badatelský deník", diary.length > 0 && React.createElement("span", { style: {
+        background: GOLD, color: "white", borderRadius: 10, fontSize: 11,
+        padding: "1px 7px", fontWeight: 800
+      } }, diary.length))
+    ), phase === "menu" && /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 500, width: "100%" } }, SEQUENCES.map((s, sIdx) => {
     const sp = SEQ_PALETTES[sIdx];
     const g = GUIDES[s.guideKey];
-    const done = completedSteps[s.id];
     return /* @__PURE__ */ React.createElement("div", { key: s.id, style: {
       marginBottom: 20,
       background: "white",
@@ -1342,8 +1552,6 @@ function ZlomkyGame3() {
       alignItems: "center",
       gap: 10
     } }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: 28 } }, g.emoji), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 800, color: DARK, fontSize: 15 } }, s.name), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: sp.muted } }, g.seqDesc))), /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 12px", display: "flex", flexDirection: "column", gap: 8 } }, s.envs.map((e, eIdx) => {
-      const completed = eIdx < done;
-      const suggested = eIdx > 0 && done < eIdx;
       return /* @__PURE__ */ React.createElement("button", { key: eIdx, onClick: () => openSeq(sIdx, eIdx), style: {
         display: "flex",
         alignItems: "center",
@@ -1351,8 +1559,8 @@ function ZlomkyGame3() {
         padding: "12px 14px",
         borderRadius: 12,
         textAlign: "left",
-        background: completed ? "#F0FDF4" : sp.bg,
-        border: `1.5px solid ${completed ? CORRECT_COLOR : sp.secondary}`,
+        background: sp.bg,
+        border: `1.5px solid ${sp.secondary}`,
         cursor: "pointer",
         fontFamily: "inherit",
         width: "100%",
@@ -1362,14 +1570,14 @@ function ZlomkyGame3() {
         height: 32,
         borderRadius: "50%",
         flexShrink: 0,
-        background: completed ? CORRECT_COLOR : sp.primary,
+        background: sp.primary,
         color: "white",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
         fontWeight: 800,
         fontSize: 15
-      } }, completed ? "\u2713" : eIdx + 1), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 700, color: DARK, fontSize: 14 } }, e.name), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: sp.muted } }, e.desc), suggested && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 10, color: sp.muted, marginTop: 2, fontStyle: "italic" } }, "Doporu\u010Dujeme za\u010D\xEDt od prost\u0159ed\xED ", eIdx)));
+      } }, eIdx + 1), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 700, color: DARK, fontSize: 14 } }, e.name), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: sp.muted } }, e.desc)));
     })));
   })), phase === "seqIntro" && guide && env && /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 420, width: "100%", textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 44, marginBottom: 8 } }, guide.emoji), /* @__PURE__ */ React.createElement("h2", { style: { fontSize: 22, fontWeight: 800, color: DARK, marginBottom: 4 } }, seq.name, " \u2013 prost\u0159ed\xED ", activeEnv + 1), /* @__PURE__ */ React.createElement("p", { style: { color: "#6B7280", fontSize: 14, marginBottom: 20 } }, env.name), /* @__PURE__ */ React.createElement("div", { style: {
     display: "flex",
@@ -1397,7 +1605,7 @@ function ZlomkyGame3() {
     fontSize: 14,
     color: DARK,
     lineHeight: 1.6
-  } }, /* @__PURE__ */ React.createElement("div", { style: { fontStyle: "italic", color: c.muted, fontSize: 12, marginBottom: 4 } }, guide.name, ":"), /* @__PURE__ */ React.createElement("div", null, activeEnv > 0 && completedSteps[seq.id] < activeEnv ? `\u201EToto prost\u0159ed\xED navazuje na prost\u0159ed\xED ${activeEnv}. Pokud jsi ho je\u0161t\u011B nezkou\u0161el/a, m\u016F\u017Ee se hodit za\u010D\xEDt tam."` : `\u201E${env.needsNotepad ? guide.notepad : guide.seqDesc}"`))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 12, justifyContent: "center" } }, env.needsNotepad ? /* @__PURE__ */ React.createElement(Btn, { c, onClick: startEnv }, "M\xE1m se\u0161it, jdu po\u010D\xEDtat \u{1F4D3}") : /* @__PURE__ */ React.createElement(Btn, { c, onClick: startEnv }, "Za\u010D\xEDt \u2192"), /* @__PURE__ */ React.createElement(Btn, { c, outline: true, onClick: () => setPhase("menu") }, "\u2190 Menu"))), phase === "playing" && question && Comp && guide && /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 500, width: "100%" } }, /* @__PURE__ */ React.createElement("div", { style: {
+  } }, /* @__PURE__ */ React.createElement("div", { style: { fontStyle: "italic", color: c.muted, fontSize: 12, marginBottom: 4 } }, guide.name, ":"), /* @__PURE__ */ React.createElement("div", null, `\u201E${env.needsNotepad ? guide.notepad : guide.seqDesc}"`))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 12, justifyContent: "center" } }, env.needsNotepad ? /* @__PURE__ */ React.createElement(Btn, { c, onClick: startEnv }, "M\xE1m se\u0161it, jdu po\u010D\xEDtat \u{1F4D3}") : /* @__PURE__ */ React.createElement(Btn, { c, onClick: startEnv }, "Za\u010D\xEDt \u2192"), /* @__PURE__ */ React.createElement(Btn, { c, outline: true, onClick: () => setPhase("menu") }, "\u2190 Menu"))), phase === "playing" && question && Comp && guide && /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 500, width: "100%" } }, /* @__PURE__ */ React.createElement("div", { style: {
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
